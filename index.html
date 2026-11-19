@@ -27,7 +27,9 @@
     --green:#34d399;
     --ink:#dbeafe;
     --muted:#7c8aa5;
+    --dim:#6b7a96;
     --line:rgba(77,163,255,0.45);
+    --focus:#9fd3ff;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0}
@@ -40,7 +42,7 @@
     background-attachment:fixed;
     color:var(--ink);
     min-height:100vh;
-    padding:max(14px,env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom));
+    padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
     line-height:1.35;
     overflow-x:hidden;
   }
@@ -103,6 +105,8 @@
   }
   .eyebrow::before{content:"\201C";opacity:.8}
   .eyebrow::after{content:"\201D";opacity:.8;margin-left:auto}
+  .eyebrow.center{justify-content:center}
+  .eyebrow.center::after{margin-left:0}
 
   .account-icon-btn{flex:0 0 auto;background:rgba(77,163,255,0.14);border:1.5px solid var(--cyan);
     border-radius:4px;color:var(--cyan);font-size:20px;width:40px;height:40px;cursor:pointer;
@@ -154,7 +158,9 @@
     cursor:pointer;background:rgba(11,20,40,0.5);transition:.15s;user-select:none}
   .gate .g-ic{font-size:18px;line-height:1}
   .gate .g-nm{font-family:'Orbitron';font-size:10px;letter-spacing:.1em;margin-top:5px;color:var(--muted)}
-  .gate .g-sub{font-size:9px;color:#4a5b76;letter-spacing:.05em;margin-top:1px}
+  .gate .g-sub{font-size:10px;color:var(--dim);letter-spacing:.05em;margin-top:2px}
+  .gate:not([data-active="1"]):hover{border-color:rgba(77,163,255,0.55);background:rgba(77,163,255,0.06)}
+  .gate:active{transform:scale(.97)}
   .gate[data-active="1"]{border-color:var(--cyan);background:rgba(77,163,255,0.12);
     box-shadow:0 0 16px rgba(77,163,255,0.2)}
   .gate[data-active="1"] .g-nm{color:var(--cyan-soft)}
@@ -164,15 +170,21 @@
 
   ul.ex{list-style:none;margin:6px 0 0;padding:0}
   ul.ex li{display:flex;align-items:center;gap:11px;padding:11px 4px;border-bottom:1px dashed rgba(77,163,255,0.14);
-    cursor:pointer;transition:.12s}
+    cursor:pointer;transition:.12s;min-height:48px}
+  ul.ex li:hover{background:rgba(77,163,255,0.04)}
+  ul.ex li:active{background:rgba(77,163,255,0.10)}
+  ul.ex li:active .chk{transform:scale(.9)}
   ul.ex li:last-child{border-bottom:none}
   .chk{flex:0 0 auto;width:22px;height:22px;border:1.5px solid var(--cyan);border-radius:2px;
     display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--cyan);transition:.15s}
   li.done .chk{background:rgba(77,163,255,0.18);color:var(--cyan);box-shadow:0 0 12px rgba(77,163,255,.5)}
   li.done .ex-nm{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(124,138,165,.6)}
   .dq.done .t{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(124,138,165,.6)}
-  .ex-nm{font-size:15px;font-weight:600}
-  .ex-tg{font-size:12px;color:var(--cyan-soft);letter-spacing:.04em;font-weight:600}
+  .ex-nm{font-size:15px;font-weight:600;flex:1;min-width:0}
+  .ex-tg{flex:0 0 auto;margin-left:auto;text-align:right;font-size:12px;color:var(--cyan-soft);letter-spacing:.04em;font-weight:600;white-space:nowrap;line-height:1.25}
+  .ex-tg b{font-family:'Orbitron',sans-serif;font-size:13px;color:#fff;font-weight:700;letter-spacing:.02em}
+  .ex-tg small{display:block;font-size:12px;color:var(--cyan-soft);font-weight:600}
+  li.done .ex-tg b{color:var(--cyan)}
   .ex-nm small{display:block;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:.02em}
 
   button{font-family:'Rajdhani',sans-serif;cursor:pointer}
@@ -182,14 +194,21 @@
     border:none;border-radius:2px;padding:14px;margin-top:14px;
     box-shadow:0 0 20px rgba(77,163,255,0.4);transition:.15s;
   }
-  .btn:active{transform:translateY(1px)}
+  .btn:active{transform:translateY(1px) scale(.99)}
+  .btn:not(:disabled):hover{filter:brightness(1.08)}
+  button,.tab-btn,.gate,.dq,ul.ex li,.wanderer-toggle,.hist-row{touch-action:manipulation}
+  :focus{outline:none}
+  :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  input:focus-visible,select:focus-visible{outline:none}
+  details.guide summary:focus-visible{outline-offset:4px}
   .btn:disabled{background:rgba(77,163,255,0.15);color:var(--muted);box-shadow:none;cursor:not-allowed}
   .btn.ghost{background:transparent;color:var(--cyan-soft);border:1px solid var(--line);box-shadow:none;
     letter-spacing:.1em}
   .btn.sm{width:auto;padding:9px 14px;font-size:11px;margin:0}
 
   .daily{display:flex;flex-direction:column;gap:8px;margin-top:4px}
-  .dq{display:flex;align-items:center;gap:11px;padding:9px 4px;cursor:pointer}
+  .dq{display:flex;align-items:center;gap:11px;padding:9px 4px;cursor:pointer;min-height:44px;transition:background .12s}
+  .dq:active{background:rgba(77,163,255,0.08)}
   .dq .chk{width:20px;height:20px;font-size:12px}
   .dq .t{font-size:14px;font-weight:600}
   .dq .t small{display:block;font-size:11px;color:var(--muted);font-weight:400}
@@ -209,7 +228,8 @@
 
   .refresh-btn{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:76;
     width:32px;height:32px;border-radius:50%;border:1px solid var(--violet);background:rgba(139,92,246,0.12);
-    color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+    color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+  .refresh-btn::before{content:"";position:absolute;inset:-6px}
   .refresh-btn:active{transform:scale(0.94)}
 
   label{display:block;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);
@@ -242,6 +262,12 @@
   .toast-win .th{font-family:'Orbitron';font-size:10px;letter-spacing:.28em;color:var(--cyan);
     text-transform:uppercase;margin-bottom:4px}
   .toast-win .tb{font-size:15px;font-weight:600}
+  #toast.show{pointer-events:auto;cursor:pointer}
+  .toast-win{display:flex;align-items:center;gap:12px}
+  .toast-txt{flex:1;min-width:0}
+  .toast-act{flex:0 0 auto;font-family:'Orbitron',sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--bg);background:var(--gold);border:none;border-radius:2px;padding:0 14px;min-height:40px;cursor:pointer}
+  .toast-act[hidden]{display:none}
 
   #overlay{position:fixed;inset:0;z-index:80;background:radial-gradient(circle at 50% 40%,rgba(77,163,255,0.14),rgba(5,7,15,0.94));
     display:none;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(3px)}
@@ -358,18 +384,21 @@
   .msg-scroll::-webkit-scrollbar-thumb{background:var(--cyan);border-radius:3px}
 
   .tabbar{display:flex;gap:4px;margin:0 0 14px;overflow-x:auto;-webkit-overflow-scrolling:touch}
-  .tab-btn{position:relative;flex:1;min-width:0;text-align:center;font-family:'Orbitron';font-size:9px;letter-spacing:.02em;
+  .tab-btn{position:relative;flex:1;min-width:0;min-height:42px;text-align:center;font-family:'Orbitron';font-size:clamp(9px,2.4vw,11px);font-weight:500;letter-spacing:0;
     text-transform:uppercase;color:var(--muted);background:rgba(11,20,40,0.5);border:1px solid rgba(77,163,255,0.25);
-    border-radius:2px;padding:9px 2px;cursor:pointer;user-select:none;transition:.15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    border-radius:2px;padding:9px 2px;margin:0;cursor:pointer;user-select:none;transition:.15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tab-btn:not([data-active="1"]):hover{color:var(--ink);border-color:rgba(77,163,255,0.5)}
+  .tab-btn:active{transform:scale(.97)}
   .tab-btn[data-active="1"]{color:var(--cyan-soft);border-color:var(--cyan);background:rgba(77,163,255,0.12);
     box-shadow:0 0 14px rgba(77,163,255,0.18)}
   .tab-dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--red);
     box-shadow:0 0 6px var(--red),0 0 2px var(--red);animation:dotpulse 1.6s ease-in-out infinite}
   @keyframes dotpulse{0%,100%{opacity:1}50%{opacity:.45}}
 
-  .foot{text-align:center;font-size:11px;color:#3a4964;letter-spacing:.18em;margin-top:4px;text-transform:uppercase}
-  .reset{background:none;border:none;color:#3a4964;font-size:11px;letter-spacing:.1em;text-decoration:underline;
-    margin-top:10px;display:block;width:100%;text-align:center}
+  .foot{text-align:center;font-size:11px;color:var(--dim);letter-spacing:.18em;margin-top:4px;text-transform:uppercase}
+  .reset{background:none;border:none;color:var(--muted);font-size:12px;letter-spacing:.08em;text-decoration:underline;
+    text-underline-offset:3px;margin-top:10px;display:block;width:100%;text-align:center;min-height:40px;padding:8px 4px}
+  .reset:hover{color:var(--ink)}
 
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -377,7 +406,7 @@
 <body>
 <div id="app"></div>
 
-<div id="toast"><div class="toast-win"><div class="th" id="toast-h">Notification</div><div class="tb" id="toast-b"></div></div></div>
+<div id="toast" role="status" aria-live="polite"><div class="toast-win"><div class="toast-txt"><div class="th" id="toast-h">Notification</div><div class="tb" id="toast-b"></div></div><button type="button" class="toast-act" id="toast-act" hidden>Undo</button></div></div>
 
 <div id="overlay">
   <div class="levelup">
@@ -2639,6 +2668,7 @@ function maybeAutoTour(){
   startTour();
 }
 function switchTab(tab){
+  const changed = currentTab !== tab;
   currentTab = tab;
   if(tab==='social') hasUnreadChat = false;
   if(tab==='avatar' && S && !S.equipFeatureSeen && !viewOnly){
@@ -2647,11 +2677,13 @@ function switchTab(tab){
     toast('New: Equip Your Gear', "Tap any Weapon, Armor, Relic, Companion, or Regalia you own to equip it - it'll show right on your Avatar.");
   }
   render();
+  // Fitxa aldatzean goitik hasi, ez aurreko fitxaren korritze-puntutik. Tutorialak bere korritzea kudeatzen du.
+  if(changed && !document.getElementById('tourLayer').classList.contains('show')) window.scrollTo(0,0);
 }
 function renderTabNav(){
   const tabs = [['home','Home'],['routine','Routine'],['progress','Progress'],['avatar','Avatar'],['social','Social']];
   return `<div class="tabbar" id="tabbarSlot">${tabs.map(([id,label])=>
-    `<div class="tab-btn" data-tour="tab-${id}" data-active="${currentTab===id?1:0}" onclick="switchTab('${id}')">${label}${(id==='social'&&(hasUnreadChat||hasUnreadRequest||hasUnreadDm))?'<span class="tab-dot"></span>':''}</div>`
+    `<button type="button" class="tab-btn" data-tour="tab-${id}" data-active="${currentTab===id?1:0}"${currentTab===id?' aria-current="page"':''} onclick="switchTab('${id}')">${label}${(id==='social'&&(hasUnreadChat||hasUnreadRequest||hasUnreadDm))?'<span class="tab-dot" aria-label="new"></span>':''}</button>`
   ).join('')}</div>`;
 }
 
@@ -2878,7 +2910,7 @@ function renderAuthGate(){
   const view = authView || 'login';
   app.innerHTML = `
     <div style="text-align:center;margin:24px 0 10px">
-      <div class="eyebrow" style="justify-content:center">System Gate</div>
+      <div class="eyebrow center">System Gate</div>
     </div>
     <section class="win">
       ${view==='login' ? `
@@ -2886,9 +2918,9 @@ function renderAuthGate(){
           <h1 class="title-xl">Identify Yourself</h1>
           <p style="color:var(--muted);font-size:14px;margin-top:8px">Log in or create a Hunter account to begin.</p>
         </div>
-        <label>Email or Username</label>
+        <label for="auth-user">Email or Username</label>
         <input id="auth-user" placeholder="you@example.com or shadow_hunter" autocapitalize="none" autocomplete="username">
-        <label>Password</label>
+        <label for="auth-pass">Password</label>
         <input id="auth-pass" type="password" placeholder="********" autocomplete="current-password" onkeydown="if(event.key==='Enter'){doLogin();}">
         <button class="btn" onclick="doLogin()">Log In</button>
         <button class="btn ghost" style="margin-top:10px" onclick="switchAuthView('signup')">Create New Account</button>
@@ -2898,11 +2930,11 @@ function renderAuthGate(){
           <h1 class="title-xl">Create Account</h1>
           <p style="color:var(--muted);font-size:14px;margin-top:8px">Your username is your public name. You'll need to confirm your email with a link before you can get in, and it's also how you recover your password.</p>
         </div>
-        <label>Username</label>
+        <label for="auth-user">Username</label>
         <input id="auth-user" placeholder="e.g. shadow_hunter" autocapitalize="none" autocomplete="username">
-        <label>Email</label>
+        <label for="auth-email">Email</label>
         <input id="auth-email" type="email" placeholder="you@example.com" autocapitalize="none" autocomplete="email">
-        <label>Password</label>
+        <label for="auth-pass">Password</label>
         <input id="auth-pass" type="password" placeholder="********" autocomplete="new-password" onkeydown="if(event.key==='Enter'){doSignup();}">
         <button class="btn" onclick="doSignup()">Create Account</button>
         <button class="reset" style="margin-top:14px" onclick="switchAuthView('login')">Back to log in</button>
@@ -2911,7 +2943,7 @@ function renderAuthGate(){
           <h1 class="title-xl">Recover Password</h1>
           <p style="color:var(--muted);font-size:14px;margin-top:8px">Enter the email you added to your account and we'll send a reset link. Only works if you've already added a real email - if not, log in with your username and add one from the Account tab first.</p>
         </div>
-        <label>Email</label>
+        <label for="auth-recover-email">Email</label>
         <input id="auth-recover-email" type="email" placeholder="you@example.com" autocapitalize="none" autocomplete="email" onkeydown="if(event.key==='Enter'){doForgotPassword();}">
         <button class="btn" onclick="doForgotPassword()">Send Reset Link</button>
         <button class="reset" style="margin-top:14px" onclick="switchAuthView('login')">Back to log in</button>
@@ -2926,7 +2958,7 @@ function renderVerifyGate(){
   const email = (window.fb.auth.currentUser && window.fb.auth.currentUser.email) || 'your email';
   app.innerHTML = `
     <div style="text-align:center;margin:24px 0 10px">
-      <div class="eyebrow" style="justify-content:center">System Gate</div>
+      <div class="eyebrow center">System Gate</div>
     </div>
     <section class="win">
       <div style="text-align:center;margin-bottom:14px">
@@ -3316,7 +3348,7 @@ function render(){
       <div class="bar"><i style="width:${goalPct}%;background:linear-gradient(90deg,var(--green),var(--cyan))"></i></div>
       <div class="bar-meta"><span>Start ${fmt(S.startW)} kg</span><span>${goalPct}% to goal</span></div>
       <div class="inline-w" style="margin-top:12px">
-        <input id="wIn" type="number" inputmode="decimal" step="0.1" placeholder="Log today's weight" ${loggedToday?'disabled':''}>
+        <input id="wIn" type="number" inputmode="decimal" step="0.1" placeholder="Log today's weight" aria-label="Today's weight in kg" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();logWeight();}" ${loggedToday?'disabled':''}>
         <button class="btn${loggedToday?' ghost':''} sm" onclick="logWeight()" ${loggedToday?'disabled':''}>${loggedToday?'Logged ✓':(S.penaltyToday?'Log (+5 XP, weakened)':'Log (+10 XP)')}</button>
       </div>
       ${loggedToday
@@ -3369,7 +3401,7 @@ function render(){
           <li class="${done?'done':''}" onclick="toggleEx(${i})">
             <span class="chk">${done?'✓':(cnt>0?cnt:'')}</span>
             <span class="ex-nm">${esc(e.n)}${e.d?`<small>${esc(e.d)}</small>`:''}</span>
-            <span class="ex-tg">${cnt}/${max} sets - ${esc(shownTarget(e.t, deloadActive()))}</span>
+            <span class="ex-tg"><b>${cnt}/${max}</b> sets<small>${esc(shownTarget(e.t, deloadActive()))}</small></span>
           </li>`;}).join('')}
         </ul>
         ${!gateExercisesDone
@@ -3401,7 +3433,7 @@ function render(){
         <li class="${done?'done':''}" onclick="toggleGripEx(${i})">
           <span class="chk">${done?'✓':(cnt>0?cnt:'')}</span>
           <span class="ex-nm">${esc(e.n)}${e.d?`<small>${esc(e.d)}</small>`:''}</span>
-          <span class="ex-tg">${cnt}/${max} sets - ${esc(shownTarget(e.t, gripModeInfo().light))}</span>
+          <span class="ex-tg"><b>${cnt}/${max}</b> sets<small>${esc(shownTarget(e.t, gripModeInfo().light))}</small></span>
         </li>`;}).join('')}
       </ul>
       ${gripModeHtml()}
@@ -3487,11 +3519,11 @@ function render(){
       <details class="guide" style="margin-top:12px">
         <summary>Edit name / weights</summary>
         <div class="guide-body">
-          <label>Hunter name</label>
+          <label for="editName">Hunter name</label>
           <input id="editName" value="${esc(S.name)}">
           <div style="display:flex;gap:10px">
-            <div style="flex:1"><label>Starting weight (kg)</label><input id="editStartW" type="number" inputmode="decimal" step="0.1" value="${S.startW}"></div>
-            <div style="flex:1"><label>Goal weight (kg)</label><input id="editGoalW" type="number" inputmode="decimal" step="0.1" value="${S.goalW}"></div>
+            <div style="flex:1"><label for="editStartW">Starting weight (kg)</label><input id="editStartW" type="number" inputmode="decimal" step="0.1" value="${S.startW}"></div>
+            <div style="flex:1"><label for="editGoalW">Goal weight (kg)</label><input id="editGoalW" type="number" inputmode="decimal" step="0.1" value="${S.goalW}"></div>
           </div>
           <button class="btn ghost sm" style="margin-top:12px" onclick="saveProfileEdit()">Save changes</button>
         </div>
@@ -3545,7 +3577,7 @@ function render(){
         <summary>Log a past workout</summary>
         <div class="guide-body">
           <p class="note" style="margin-bottom:10px">Adds an entry to your history log. Check whichever of these you actually did that day - XP is only awarded for what's checked. Re-logging a date you've already logged corrects whichever boxes you check this time (e.g. fixing a Gate from full to half) - anything you leave unchecked stays exactly as it was. Gate or Daily Quest can cancel a streak break if backfilling closes the exact gap that caused it; Flexibility alone can't, since it doesn't count toward the streak live either.</p>
-          <label>Date</label>
+          <label for="pastDate">Date</label>
           <input id="pastDate" type="date" max="${today()}">
           <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;text-transform:none;letter-spacing:normal;color:var(--ink);font-size:13px;font-weight:400">
             <input type="checkbox" id="pastGateDone" style="width:auto;margin:0">
@@ -3568,7 +3600,7 @@ function render(){
             <input type="checkbox" id="pastFlexDone" style="width:auto;margin:0">
             Flexibility done (+20 XP)
           </label>
-          <label>Weight logged that day (optional, kg) - adds +10 XP</label>
+          <label for="pastWeight">Weight logged that day (optional, kg) - adds +10 XP</label>
           <input id="pastWeight" type="number" inputmode="decimal" step="0.1" placeholder="Leave blank to skip">
           <button class="btn ghost sm" style="margin-top:12px" onclick="logPastWorkout()">Add to history</button>
         </div>
@@ -3764,7 +3796,7 @@ function render(){
         <div class="penalty" style="margin-bottom:12px">⚠ No real email attached - you cannot recover your password if you forget it, and you won't get a reminder if you ever go quiet for a few days.</div>
         <p class="note" style="margin-bottom:10px">One-way heads up: once you verify an email, this account switches to logging in with that email only - your username will no longer work to log in (it still shows everywhere else, this only affects the login screen).</p>
         ${emailVerificationSentTo ? `<p class="note" style="margin-bottom:10px">Verification email sent to <b style="color:var(--cyan-soft)">${esc(emailVerificationSentTo)}</b> - click the link in it to finish. Check your spam folder if it doesn't show up soon. Didn't get it at all? You can send it again below.</p>` : ''}
-        <label>Add your email</label>
+        <label for="newEmail">Add your email</label>
         <input id="newEmail" type="email" placeholder="you@example.com" autocapitalize="none" ${viewOnly?'disabled':''}>
         <button class="btn sm" style="margin-top:10px" onclick="addRealEmail()" ${viewOnly?'disabled':''}>${emailVerificationSentTo?'Resend Verification':'Add Email'}</button>
         ` : `
@@ -3773,7 +3805,7 @@ function render(){
       })()}
       <label style="margin-top:16px">New password</label>
       <input id="newPass1" type="password" placeholder="At least 6 characters" autocomplete="new-password" ${viewOnly?'disabled':''}>
-      <label>Confirm new password</label>
+      <label for="newPass2">Confirm new password</label>
       <input id="newPass2" type="password" placeholder="********" autocomplete="new-password" ${viewOnly?'disabled':''}>
       <button class="btn ghost sm" style="margin-top:10px" onclick="changePassword()" ${viewOnly?'disabled':''}>Change Password</button>
       ${pendingPasswordReauth ? `
@@ -3893,10 +3925,25 @@ function toggleEx(i){
   const ex = effectiveGateExercises(S.day, gateId, level);
   const max=requiredSetsFor(gateId, ex[i].t, S.day, level);
   const cur=S.exSets[i]||0;
+  const prevAt=S.lastSetAt;
   S.exSets[i] = (cur+1)>max ? 0 : cur+1;
   S.lastSetAt = Date.now();
   logExerciseSet(gateId, ex[i], S.exSets[i], max);
   save(); render();
+  haptic(S.exSets[i]===max ? 25 : 10);
+  // Amaitutako ariketa bat berriro sakatzean 0ra itzultzen da: desegiteko aukera eman.
+  if(cur>0 && S.exSets[i]===0){
+    const day=S.day, nm=ex[i].n;
+    toast('Sets cleared', nm+' reset to 0/'+max+'.', {label:'Undo', fn:()=>{
+      if(!S || viewOnly || S.day!==day || todaysGate()!==gateId) return;
+      const lv=levelFromXp(S.xp).lvl;
+      const ex2=effectiveGateExercises(S.day, gateId, lv);
+      if(!ex2[i] || ex2[i].n!==nm || (S.exSets[i]||0)!==0) return;
+      S.exSets[i]=cur; S.lastSetAt=prevAt||Date.now();
+      logExerciseSet(gateId, ex2[i], cur, max);
+      save(); render();
+    }});
+  }
 }
 function toggleDaily(k){ S.dailyDone[k]=!S.dailyDone[k]; save(); render(); }
 function toggleGripEx(i){
@@ -3905,6 +3952,7 @@ function toggleGripEx(i){
   const ex = gripGateExercises(level);
   const max = gripRequiredSetsFor(ex[i].t);
   const cur = S.gripExSets[i]||0;
+  const prevAt = S.lastSetAt;
   S.gripExSets[i] = (cur+1)>max ? 0 : cur+1;
   S.lastSetAt = Date.now();
   logExerciseSet('grip', ex[i], S.gripExSets[i], max);
@@ -3912,6 +3960,20 @@ function toggleGripEx(i){
   // once every exercise in today's tier is at its required set count.
   S.dailyDone.grip = gripGateAllDone(level);
   save(); render();
+  haptic(S.gripExSets[i]===max ? 25 : 10);
+  if(cur>0 && S.gripExSets[i]===0){
+    const day=S.day, nm=ex[i].n;
+    toast('Sets cleared', nm+' reset to 0/'+max+'.', {label:'Undo', fn:()=>{
+      if(!S || viewOnly || S.day!==day) return;
+      const lv=levelFromXp(S.xp).lvl;
+      const ex2=gripGateExercises(lv);
+      if(!ex2[i] || ex2[i].n!==nm || (S.gripExSets[i]||0)!==0) return;
+      S.gripExSets[i]=cur; S.lastSetAt=prevAt||Date.now();
+      logExerciseSet('grip', ex2[i], cur, max);
+      S.dailyDone.grip = gripGateAllDone(lv);
+      save(); render();
+    }});
+  }
 }
 function toggleWandererMode(){
   if(viewOnly || activeRoutine()) return;
@@ -4002,7 +4064,7 @@ function renderRoutineEditor(routineId){
     <section class="win">
       <button class="btn ghost sm" onclick="closeRoutineEditor()">&larr; All Routines</button>
       <div class="eyebrow" style="margin-top:14px">Routine Settings</div>
-      <label>Routine name</label>
+      <label for="rtname_${r.id}">Routine name</label>
       <input id="rtname_${r.id}" value="${esc(r.name)}" maxlength="30" ${viewOnly?'disabled':''}>
       <label>Rest cycle</label>
       <select id="rtrest_${r.id}" ${viewOnly?'disabled':''}>
@@ -4028,9 +4090,9 @@ function customDayEditorHtml(routineId,d,i,total){
     <details class="guide" style="margin-top:${i===0?'0':'10px'}" ${openCustomDayId===d.id?'open':''} ontoggle="onCustomDayToggle(${jsq(d.id)},this.open)">
       <summary>${d.icon} ${esc(d.name)} <small style="color:${c.hex}">${statLabel(d.stat)}</small> - ${d.exercises.length} exercise${d.exercises.length===1?'':'s'}</summary>
       <div class="guide-body">
-        <label>Day name</label>
+        <label for="cdname_${d.id}">Day name</label>
         <input id="cdname_${d.id}" value="${esc(d.name)}" maxlength="30">
-        <label>Icon (single emoji)</label>
+        <label for="cdicon_${d.id}">Icon (single emoji)</label>
         <input id="cdicon_${d.id}" value="${esc(d.icon)}" maxlength="4">
         <label>Color</label>
         <select id="cdcolor_${d.id}">
@@ -5003,12 +5065,28 @@ function buildPenaltyMsg(xpLoss, statKey){
 }
 
 let toastT;
-function toast(h,b){
+// Jakinarazpena: iraupena testuaren luzeraren araberakoa, sakatuta ixten da, eta aukeran
+// ekintza-botoi bat (adib. Undo) dauka.
+function toast(h,b,act){
   document.getElementById('toast-h').textContent=h;
   document.getElementById('toast-b').textContent=b;
+  const btn=document.getElementById('toast-act');
+  if(act && typeof act.fn==='function'){
+    btn.textContent=act.label||'Undo';
+    btn.hidden=false;
+    btn.onclick=(ev)=>{ ev.stopPropagation(); hideToast(); act.fn(); };
+  } else { btn.hidden=true; btn.onclick=null; }
   const t=document.getElementById('toast'); t.classList.add('show');
-  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2800);
+  const ms = Math.min(7000, Math.max(act?5000:2800, 1600 + String(b||'').length*45));
+  clearTimeout(toastT); toastT=setTimeout(hideToast, ms);
 }
+function hideToast(){
+  clearTimeout(toastT);
+  const t=document.getElementById('toast'); if(t) t.classList.remove('show');
+  const btn=document.getElementById('toast-act'); if(btn){ btn.hidden=true; btn.onclick=null; }
+}
+// Ukipen-erantzun txikia (Android). iOS-ek ez du onartzen, eta orduan ez da ezer gertatzen.
+function haptic(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms||10); }catch(e){} }
 function showLevelUp(lvl,gains){
   document.getElementById('lu-n').textContent=lvl;
   const map={str:'Strength',vit:'Vitality',end:'Endurance',agi:'Agility'};
@@ -5240,7 +5318,7 @@ function revealNewBox(leveledUp){
 function renderOnboarding(){
   app.innerHTML = `
     <div style="text-align:center;margin:24px 0 10px">
-      <div class="eyebrow" style="justify-content:center">System Notification</div>
+      <div class="eyebrow center">System Notification</div>
     </div>
     <section class="win">
       <div style="text-align:center;margin-bottom:6px">
@@ -5250,11 +5328,11 @@ function renderOnboarding(){
           Only you can see the System. Log your starting point and begin to ascend.</p>
         <p style="color:var(--cyan-soft);font-size:12px;letter-spacing:.06em;margin-top:6px">Registering as <b>${esc(myUsername||'')}</b></p>
       </div>
-      <label>Hunter name</label>
-      <input id="o-name" placeholder="Your name" value="Txetxe">
+      <label for="o-name">Hunter name</label>
+      <input id="o-name" placeholder="Your name" value="${esc(myUsername||'')}" autocomplete="nickname">
       <div style="display:flex;gap:10px">
-        <div style="flex:1"><label>Current weight (kg)</label><input id="o-w" type="number" inputmode="decimal" step="0.1" value="75"></div>
-        <div style="flex:1"><label>Goal (kg)</label><input id="o-g" type="number" inputmode="decimal" step="0.1" value="82"></div>
+        <div style="flex:1"><label for="o-w">Current weight (kg)</label><input id="o-w" type="number" inputmode="decimal" step="0.1" placeholder="e.g. 75"></div>
+        <div style="flex:1"><label for="o-g">Goal (kg)</label><input id="o-g" type="number" inputmode="decimal" step="0.1" placeholder="e.g. 82" onkeydown="if(event.key==='Enter'){startGame();}"></div>
       </div>
       <button class="btn" onclick="startGame()">Accept the quest</button>
       <button class="btn ghost" style="margin-top:10px" onclick="document.getElementById('importFile').click()">Restore from a backup file</button>
@@ -5339,6 +5417,30 @@ function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 // For values placed inside an inline onclick attribute: JSON string literal, then HTML-escaped. esc() alone is not enough there because the browser decodes &#39; back to ' before the JS runs.
 function jsq(s){ return esc(JSON.stringify(String(s))); }
 function fmt(n){ return (Math.round(n*10)/10).toString(); }
+
+// Teklatuz erabiltzeko: onclick duten div/li elementuak (ariketak, ateak, txandakatzaileak...)
+// fokagarri bihurtu eta Enter/Espazioarekin aktibatu. Renderrak HTML osoa berreraikitzen duenez,
+// MutationObserver batek aldaketa bakoitzaren ondoren berriro markatzen ditu.
+function markClickables(root){
+  (root||document).querySelectorAll('[onclick]:not(button):not(a):not(input):not(select):not(textarea):not(summary):not(label):not([tabindex])').forEach(el=>{
+    el.setAttribute('tabindex','0');
+    if(!el.getAttribute('role')) el.setAttribute('role','button');
+  });
+}
+document.addEventListener('keydown', (e)=>{
+  if(e.key!=='Enter' && e.key!==' ') return;
+  const el = e.target;
+  if(!el || el.getAttribute('role')!=='button' || !el.hasAttribute('onclick') || /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(el.tagName)) return;
+  e.preventDefault();
+  el.click();
+});
+(function(){
+  // Atributu-aldaketak ez dira behatzen, beraz markatzeak ez du begizta sortzen.
+  new MutationObserver(()=>{ markClickables(document.body); }).observe(document.body, {childList:true, subtree:true});
+  markClickables(document.body);
+  const t=document.getElementById('toast');
+  if(t) t.addEventListener('click', hideToast);
+})();
 
 function startAuthListener(){
   window.fb.onAuthStateChanged(window.fb.auth, onAuthReady);

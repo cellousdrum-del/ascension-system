@@ -41,6 +41,14 @@ Core flow:
 - **Migrations.** The top of `render()` fills defaults for fields added later (`if(S.x===undefined) S.x = ...`). New fields need a default there, in `startGame()`'s initial object and, if per-day, in the day-rollover reset.
 - **Day rollover.** It also lives in `render()`: `if(S.day !== today())`. It judges whether yesterday was "active", advances the rotation, applies streak breaks and penalties, and resets the per-day fields.
 
+UI helpers (design pass 2026-11-19):
+
+- **Toast.** `toast(title, body, {label, fn})` takes an optional action button (used for Undo). Its duration grows with the text length, a tap closes it, and it is an `aria-live` region. `hideToast()` closes it.
+- **Undo on reset.** Tapping a finished exercise (Gate or Grip Gate) cycles it back to 0, as before, but now shows a toast with Undo. Undo only applies if the day, the Gate and the exercise name are still the same.
+- **Keyboard.** `markClickables()` (run by a `MutationObserver` after every render) gives every `div`/`li` with an `onclick` `tabindex="0"` and `role="button"`, and a document-level keydown handler fires them on Enter or Space. New clickable rows need nothing extra. Tabs are real `<button>`s with `aria-current`.
+- **Comfort.** `haptic(ms)` vibrates briefly on set ticks (Android only). `switchTab()` scrolls to the top when the tab changes (not during the tutorial). Enter logs the weight and submits onboarding. Onboarding no longer pre-fills "Txetxe" and 75/82 kg; it starts with the username and empty weights.
+- **Tokens.** `--dim` (#6b7a96) replaced the old near-invisible #3a4964/#4a5b76 greys, `--focus` drives the `:focus-visible` ring. Exercise rows show the set count over the target text, never wrapped.
+
 Collections: `users` (publicly readable, which powers the leaderboard and friend lookup), `messages` (global chat), `dmMessages`, `friendRequests`, and `contactEmails` (real emails, admin-only, kept out of the public `users` doc).
 
 ## 3. Game systems
@@ -117,6 +125,12 @@ There is no build and no test suite. The usual loop:
 5. **Release.** `firebase deploy --only hosting`, then commit and push. Deploy rules separately with `firebase deploy --only firestore:rules`.
 
 iOS home-screen PWAs can resume without reloading, which is why the app has a manual refresh button.
+
+When `sw.js` changes, bump `CACHE_NAME` (now `ascension-system-v2`).
+
+**Restoring the pre-design-pass version (2026-11-19).** A full copy of the app as it was before the design pass is in `../babeskopiak/aurretik_diseinua_2026-11-19/` (outside the repo, identical to commit d468248), with before/after screenshots in `../babeskopiak/aurretik_diseinua_2026-11-19_irudiak/`. The same `index.html` is also in `backups/index.backup-2026-11-19-pre-diseinua.html`. To roll back, copy `index.html` and `sw.js` from that folder over the current ones, bump `CACHE_NAME` again (for example to v3), deploy and commit. No data or rules changed, so a rollback is safe.
+
+**Headless testing note.** Without logging in, a test page can set `myUsername`, call `render()` with `S=null` to get onboarding, then `startGame()`. `currentUid` stays null, so `pushCloud()` writes nothing to Firestore. The harness used for the design pass lives only in that session's scratchpad.
 
 ## 6. Admin-only flags
 
