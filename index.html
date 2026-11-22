@@ -55,14 +55,13 @@
     mask-image:radial-gradient(circle at 50% 20%, #000 30%, transparent 85%);
   }
   #app{position:relative;z-index:1;max-width:520px;margin:0 auto}
-  #app.view-only{pointer-events:none;opacity:.85}
-  #app.view-only .tabbar{pointer-events:auto}
-  #app.view-only .history-details{pointer-events:auto}
-  #app.view-only .social-view{pointer-events:auto}
-  #app.view-only .account-icon-btn{pointer-events:auto}
-  #app.view-only .account-view{pointer-events:auto}
-  #app.view-only .account-view button:disabled{opacity:.4}
-  #app.view-only .social-view input:disabled,#app.view-only .social-view button:disabled{opacity:.4}
+  /* Inmersion en otra cuenta: la app se ve y se navega igual que para su dueno, pero un guardia de
+     clics (viewGuard) bloquea todo lo que escribiria. Solo se anade un marco violeta y la barra. */
+  #app.view-only button:disabled,#app.view-only input:disabled{opacity:.4}
+  body.diving::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:69;border:2px solid rgba(139,92,246,.6);box-shadow:inset 0 0 46px rgba(139,92,246,.2)}
+  #viewBar .vb-live{display:inline-block;width:7px;height:7px;border-radius:50%;background:#7CFFB2;margin-right:6px;box-shadow:0 0 8px #7CFFB2;animation:vbpulse 1.6s infinite}
+  @keyframes vbpulse{50%{opacity:.35}}
+  #viewBar .vb-exit{margin-left:10px;border:1px solid var(--violet);padding:3px 9px;border-radius:2px;cursor:pointer;color:#fff;background:rgba(139,92,246,.35)}
 
   h1,h2,h3,.sys,.rank,.lvl,.stat-val{font-family:'Orbitron',sans-serif}
 
@@ -1398,7 +1397,7 @@ function muscleUpTargetDate(){
   return '2026-12-'+String(8 + (h % 20)).padStart(2,'0');
 }
 function maybeStartMuscleUpDay(){
-  if(viewOnly || !S.absDay || S.muscleUpDay) return;
+  if(!S.absDay || S.muscleUpDay) return;
   const t = today();
   if(t < muscleUpTargetDate() || t > '2026-12-31') return;
   if(activeRoutine() || S.gateDoneToday || S.gateHalfToday) return;
@@ -1499,6 +1498,13 @@ let myUsername = null;
 let myIsAdmin = false;
 let ownS = null;
 let ownUid = null;
+let ownUsername = null;
+let ownIsAdmin = false;
+let viewerIsAdmin = false;
+let viewedEmail = null;
+let viewRaw = '';
+let viewSyncedAt = 0;
+let viewUi = null;
 let viewOnly = null;
 let pendingImport = null;
 let pendingUsername = null;
@@ -1574,6 +1580,12 @@ function startSyncWatcher(){
     // tab is open. The rules reject owner writes that change them, so adopt the server's values
     // or every later whole-doc save from this tab would be refused.
     const d = snap.data();
+    if(viewOnly && d){
+      viewSyncedAt = Date.now();
+      const raw = JSON.stringify(d);
+      if(raw!==viewRaw){ viewRaw = raw; liveRefreshView(d); } else renderViewBar();
+      return;
+    }
     if(d && S && !viewOnly && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites){
       ['isAdmin','banned','emailGateExempt'].forEach(k=>{ if(d[k]!==undefined) S[k]=d[k]; else delete S[k]; });
     }
@@ -1879,63 +1891,129 @@ function setEmailOverlay(notice){
   }
 }
 
+/* ---------- Immersion in another account (admin only) ----------
+   The viewed account is loaded as a private clone and runs through the SAME pipeline its owner's
+   device runs (migrations, day rollover, derived state), so every tab shows what they see right
+   now. Identity (username, admin flag, email) is swapped too. Nothing is ever written: save() is
+   a no-op while viewOnly, and viewGuard() blocks every click that would change something. A
+   listener on their doc refreshes the view live. */
+function cloneState(d){ return JSON.parse(JSON.stringify(d)); }
+function stopAllWatchers(){
+  stopChatListener(); stopDmListener();
+  stopUnreadWatcher(); stopRequestWatcher(); stopDmUnreadWatcher(); stopSyncWatcher();
+}
+function resetViewUi(){
+  friendsList = []; incomingRequests = []; friendUids = new Set();
+  outgoingPendingUids = new Set(); incomingPendingUids = new Set();
+  dmWith = null; dmMsgs = []; chatMessages = [];
+  historyNav = {level:'years', year:null, month:null}; historyOpen = false;
+  routineEditorId = null; openCustomDayId = null; logOpen.clear();
+  MMODE = 'day'; MLIST = false;
+  hasUnreadChat = false; hasUnreadRequest = false; hasUnreadDm = false;
+}
 async function viewProfile(username){
   const uname = (username||'').trim().toLowerCase();
   if(!uname) return;
-  if(uname===myUsername){ toast('That is you','Already viewing your own profile.'); return; }
+  if(!(viewOnly ? viewerIsAdmin : myIsAdmin)) return;
+  if(uname===(viewOnly ? viewOnly : myUsername)){ toast('That is you','Already viewing this profile.'); return; }
   try{
     const q = window.fb.query(window.fb.collection(window.fb.db,'users'), window.fb.where('username','==',uname));
     const snap = await window.fb.getDocs(q);
     if(snap.empty){ toast('Not found','No hunter with that username.'); return; }
-    // Stop the admin's own social watchers before swapping identity - their queries hold
-    // stale closures over the old currentUid, and we don't want them cross-firing while
-    // we're impersonating someone else's read-only view.
-    stopUnreadWatcher();
-    stopRequestWatcher();
-    stopDmUnreadWatcher();
-    stopSyncWatcher();
-    ownS = S;
-    ownUid = currentUid;
-    S = snap.docs[0].data();
-    currentUid = snap.docs[0].id;
+    const uid = snap.docs[0].id, data = snap.docs[0].data();
+    // Their real email (if they added one) sits in an admin-readable collection. Without one the
+    // account logs in with the synthetic username address, like their Account tab shows.
+    let email = uname+'@ascension.local';
+    try{ const c = await window.fb.getDoc(window.fb.doc(window.fb.db,'contactEmails',uid)); if(c.exists() && c.data().email) email = c.data().email; }catch(e){}
+    stopAllWatchers();
+    if(!viewOnly){
+      ownS = S; ownUid = currentUid; ownUsername = myUsername; ownIsAdmin = myIsAdmin;
+      preViewTab = currentTab;
+      viewUi = {MMODE, MLIST, routineEditorId, openCustomDayId, historyNav, historyOpen, logOpen:Array.from(logOpen)};
+      viewerIsAdmin = myIsAdmin;
+    }
+    resetViewUi();
+    S = cloneState(data);
+    viewRaw = JSON.stringify(data);
+    viewSyncedAt = Date.now();
+    currentUid = uid;
+    myUsername = uname;
+    myIsAdmin = false;          // in their own view they are no admin: no admin panel, no DELETE links
+    viewedEmail = email;
     viewOnly = uname;
-    preViewTab = currentTab;
     currentTab = 'home';
-    friendsList = []; incomingRequests = []; friendUids = new Set();
-    outgoingPendingUids = new Set(); incomingPendingUids = new Set();
-    dmWith = null; dmMsgs = [];
-    historyNav = {level:'years', year:null, month:null};
-    historyOpen = false;
+    document.body.classList.add('diving');
     render();
-    // Restart the watchers now bound to the viewed user's uid, so the Social tab-dot,
-    // friend-request badge, etc. reflect THEIR notifications while we're diving into them.
-    startUnreadWatcher();
+    window.scrollTo(0,0);
     startRequestWatcher();
     startDmUnreadWatcher();
     startSyncWatcher();
   }catch(e){ toast('Error','Could not load that profile.'); }
 }
 function exitViewOnly(){
-  stopUnreadWatcher();
-  stopRequestWatcher();
-  stopDmUnreadWatcher();
-  stopSyncWatcher();
+  if(!viewOnly) return;
+  stopAllWatchers();
   S = ownS; ownS = null;
   currentUid = ownUid; ownUid = null;
+  myUsername = ownUsername; ownUsername = null;
+  myIsAdmin = ownIsAdmin; ownIsAdmin = false;
+  viewerIsAdmin = false; viewedEmail = null; viewRaw = '';
   viewOnly = null;
+  document.body.classList.remove('diving');
+  resetViewUi();
+  if(viewUi){
+    MMODE = viewUi.MMODE; MLIST = viewUi.MLIST; routineEditorId = viewUi.routineEditorId;
+    openCustomDayId = viewUi.openCustomDayId; historyNav = viewUi.historyNav; historyOpen = viewUi.historyOpen;
+    logOpen.clear(); viewUi.logOpen.forEach(x=>logOpen.add(x));
+    viewUi = null;
+  }
   currentTab = preViewTab || 'account';
   preViewTab = null;
-  friendsList = []; incomingRequests = []; friendUids = new Set();
-  outgoingPendingUids = new Set(); incomingPendingUids = new Set();
-  dmWith = null; dmMsgs = [];
-  historyNav = {level:'years', year:null, month:null};
-  historyOpen = false;
   render();
+  window.scrollTo(0,0);
   startUnreadWatcher();
   startRequestWatcher();
   startDmUnreadWatcher();
   startSyncWatcher();
 }
+// Their doc changed on the server: rebuild the view from the fresh data, keeping scroll position
+// and which <details> sections were open.
+function liveRefreshView(d){
+  if(!viewOnly) return;
+  const y = window.scrollY;
+  const opens = Array.from(app.querySelectorAll('details')).map(x=>x.open);
+  S = cloneState(d);
+  render();
+  const ds = app.querySelectorAll('details');
+  if(ds.length===opens.length) ds.forEach((x,i)=>{ x.open = opens[i]; });
+  window.scrollTo(0,y);
+}
+function renderViewBar(){
+  const vb = document.getElementById('viewBar');
+  if(!vb) return;
+  if(!viewOnly){ vb.style.display='none'; return; }
+  const t = new Date(viewSyncedAt||Date.now()).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  vb.style.display='block';
+  vb.innerHTML = '<span class="vb-live"></span>INSIDE '+esc(viewOnly).toUpperCase()+"'S ACCOUNT - LIVE, READ-ONLY - synced "+t+' <span class="vb-exit" onclick="exitViewOnly()">EXIT</span>';
+}
+// Only navigation and display handlers may run while diving. Anything else with an inline handler
+// (ticking sets, claiming, switching Gate, editing, sending, friend actions...) is swallowed.
+const VIEW_SAFE = new Set(['switchTab','historyDrill','toggleMList','setMMode','toggleLogDay','openRoutineEditor','closeRoutineEditor','onCustomDayToggle','openDm','closeDm','startTour','tourNav','endTour','exitViewOnly','viewProfile','jsq','stopPropagation']);
+let viewGuardToastAt = 0;
+function viewGuard(e){
+  if(!viewOnly) return;
+  const t = e.target;
+  if(!(t && t.closest) || !t.closest('#app')) return;
+  for(let el=t; el && el.id!=='app'; el=el.parentElement){
+    const h = el.getAttribute && el.getAttribute('onclick');
+    if(h && !(h.match(/[A-Za-z_$][\w$]*(?=\()/g)||[]).every(n=>VIEW_SAFE.has(n))){
+      e.stopPropagation(); e.preventDefault();
+      if(Date.now()-viewGuardToastAt>2500){ viewGuardToastAt = Date.now(); toast('Read-only','You are inside '+viewOnly+"'s account. Nothing can be changed from here."); }
+      return;
+    }
+  }
+}
+document.addEventListener('click', viewGuard, true);
 // Inactivity and streak-reminder emails are sent by a separate scheduled job (GitHub Actions with a
 // Firestore-only service account), not from this page, so they never depend on anyone logging in.
 async function loadAdminList(){
@@ -2082,7 +2160,7 @@ function buildFriendsSectionsHtml(){
           </span>
           <span style="display:flex;gap:8px;flex:0 0 auto;margin-left:10px">
             <button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="openDm(${jsq(f.uid)},${jsq(f.username)})">Message</button>
-            <button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="removeFriend(${jsq(f.reqId)},${jsq(f.uid)},${jsq(f.username)})">Remove</button>
+            ${viewOnly ? (viewerIsAdmin ? `<button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="viewProfile(${jsq(f.username)})">Enter</button>` : '') : `<button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="removeFriend(${jsq(f.reqId)},${jsq(f.uid)},${jsq(f.username)})">Remove</button>`}
           </span>
         </div>`;
       }).join('') : '<p class="note">No friends yet - add someone from the chat below.</p>'}
@@ -2706,12 +2784,13 @@ function stopChatListener(){
 }
 function lastSeenKey(uid){ return 'ascension_lastseen_'+uid; }
 function markChatSeen(id){
+  if(viewOnly) return;
   lastSeenChatId = id;
   if(currentUid) store.set(lastSeenKey(currentUid), id);
   if(hasUnreadChat){ hasUnreadChat = false; renderTabBar(); }
 }
 function startUnreadWatcher(){
-  if(unreadUnsub || !currentUid) return;
+  if(unreadUnsub || !currentUid || viewOnly) return;
   lastSeenChatId = store.get(lastSeenKey(currentUid));
   const q = window.fb.query(window.fb.collection(window.fb.db,'messages'), window.fb.orderBy('timestamp','desc'), window.fb.limit(1));
   unreadUnsub = window.fb.onSnapshot(q, (snap)=>{
@@ -2807,6 +2886,7 @@ function latestDmByThread(){
   return map;
 }
 function isDmThreadUnread(dmId){
+  if(viewOnly) return false;
   const latest = latestDmByThread()[dmId];
   if(!latest || latest.uid===currentUid) return false;
   return store.get(dmLastSeenKey(dmId)) !== latest.id;
@@ -2842,7 +2922,7 @@ function openDm(uid, username){
   dmWith = {uid, username};
   const id = dmThreadId(currentUid, uid);
   const latest = latestDmByThread()[id];
-  if(latest) store.set(dmLastSeenKey(id), latest.id);
+  if(latest && !viewOnly) store.set(dmLastSeenKey(id), latest.id);
   recomputeDmUnread();
   render();
 }
@@ -2976,12 +3056,7 @@ function renderVerifyGate(){
 const app = document.getElementById('app');
 function render(){
   const vb = document.getElementById('viewBar');
-  if(viewOnly){
-    vb.style.display='block';
-    vb.innerHTML = 'VIEWING '+esc(viewOnly).toUpperCase()+"'S PROFILE (READ-ONLY) - <span style=\"text-decoration:underline;cursor:pointer\" onclick=\"exitViewOnly()\">Back to my profile</span>";
-  } else {
-    vb.style.display='none';
-  }
+  renderViewBar();
   app.classList.toggle('view-only', !!viewOnly);
   if(!S){ renderOnboarding(); return; }
   if(!S.startDate) S.startDate = S.day || today();
@@ -2995,7 +3070,7 @@ function render(){
   if(S.gripContentVer!==2){
     const wasV1 = S.gripContentVer===1;
     S.gripContentVer = 2;
-    if(wasV1 && !viewOnly && isTxetxeAccount() && Object.keys(S.gripExSets).length){
+    if(wasV1 && isTxetxeAccount() && Object.keys(S.gripExSets).length){
       const shifted = {};
       Object.keys(S.gripExSets).forEach(k=>{ const i = Number(k); shifted[i>=1 ? i+1 : i] = S.gripExSets[k]; });
       S.gripExSets = shifted;
@@ -3008,7 +3083,7 @@ function render(){
   if(S.gateContentVer!==2){
     S.gateContentVer = 2;
     const gNow = todaysGate();
-    if(!viewOnly && !activeRoutine() && !S.dumbbellsToday && (gNow==='push' || gNow==='pull') && Object.keys(S.exSets||{}).length){
+    if(!activeRoutine() && !S.dumbbellsToday && (gNow==='push' || gNow==='pull') && Object.keys(S.exSets||{}).length){
       const shifted = {};
       Object.keys(S.exSets).forEach(k=>{ shifted[Number(k)+1] = S.exSets[k]; });
       S.exSets = shifted;
@@ -3020,7 +3095,7 @@ function render(){
   if(S.gateContentVer!==3){
     S.gateContentVer = 3;
     const gNow3 = todaysGate();
-    if(!viewOnly && !activeRoutine() && !S.dumbbellsToday && (gNow3==='push' || gNow3==='pull') && Object.keys(S.exSets||{}).length){
+    if(!activeRoutine() && !S.dumbbellsToday && (gNow3==='push' || gNow3==='pull') && Object.keys(S.exSets||{}).length){
       const shifted = {};
       Object.keys(S.exSets).forEach(k=>{ const i = Number(k); if(i>=1) shifted[i-1] = S.exSets[k]; });
       S.exSets = shifted;
@@ -3095,7 +3170,7 @@ function render(){
     }
   }
   if(!S.tzMigrated){ S.tzMigrated = true; S.day = today(); save(); }
-  if(!S.statsRebalanced2026 && !viewOnly){
+  if(!S.statsRebalanced2026){
     // One-time rebalance: Daily Quest used to always feed Vitality regardless of what day it
     // was, so long-time players ended up with Vitality far ahead of the other three. Averaging
     // preserves total invested effort instead of erasing it (matching lowest) or handing out a
@@ -3112,12 +3187,12 @@ function render(){
   }
   // The owner account gets the 8-day cycle with a home abs day. Rest moves from slot 6 to 7, so a
   // saved rest day stays a rest day. Everyone else stays on the 7-day cycle.
-  if(S.absDay===undefined && !viewOnly){
+  if(S.absDay===undefined){
     S.absDay = isTxetxeAccount();
     if(S.absDay && S.cycleIndex===6) S.cycleIndex = 7;
     save();
   }
-  if(S.day !== today() && !viewOnly){
+  if(S.day !== today()){
     // How many real calendar days passed since we last saw you, not just "before vs after" -
     // otherwise clearing the Gate once and then never reopening the app again would freeze your
     // streak forever, since only the single last-tracked day's completion was ever checked.
@@ -3778,19 +3853,19 @@ function render(){
     ${currentTab==='account' ? `<div class="account-view">
     <section class="win">
       <div class="eyebrow">Account</div>
-      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Logged in as <b style="color:var(--cyan-soft)">${esc(myUsername||'')}</b>. Your progress syncs automatically to any device you log into. A local backup file is still a good extra safety net.</p>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">${viewOnly ? `You are looking at the account of <b style="color:var(--cyan-soft)">${esc(myUsername||'')}</b>, exactly as they see it right now. This view updates by itself and nothing here can be changed.` : `Logged in as <b style="color:var(--cyan-soft)">${esc(myUsername||'')}</b>. Your progress syncs automatically to any device you log into. A local backup file is still a good extra safety net.`}</p>
       <div style="display:flex;gap:10px">
         <button class="btn ghost sm" style="flex:1" onclick="exportProgress()" ${viewOnly?'disabled':''}>Backup progress</button>
         <button class="btn ghost sm" style="flex:1" onclick="document.getElementById('importFile').click()" ${viewOnly?'disabled':''}>Restore backup</button>
       </div>
       <button class="btn ghost" style="margin-top:14px" onclick="startTour()">Replay tutorial</button>
-      <button class="btn ghost" style="margin-top:10px" onclick="doLogout()">Log out</button>
+      ${viewOnly ? `<button class="btn" style="margin-top:10px" onclick="exitViewOnly()">Exit this account</button>` : `<button class="btn ghost" style="margin-top:10px" onclick="doLogout()">Log out</button>`}
     </section>
 
     <section class="win">
       <div class="eyebrow">Security</div>
       ${(()=>{
-        const curEmail = (window.fb && window.fb.auth && window.fb.auth.currentUser) ? window.fb.auth.currentUser.email : '';
+        const curEmail = viewOnly ? (viewedEmail||'') : ((window.fb && window.fb.auth && window.fb.auth.currentUser) ? window.fb.auth.currentUser.email : '');
         const synthetic = isSyntheticEmail(curEmail);
         return synthetic ? `
         <div class="penalty" style="margin-bottom:12px">⚠ No real email attached - you cannot recover your password if you forget it, and you won't get a reminder if you ever go quiet for a few days.</div>
@@ -3815,7 +3890,7 @@ function render(){
       ` : ''}
     </section>
 
-    <section class="win">
+    ${viewOnly ? '' : `<section class="win">
       <div class="eyebrow">Gate Alert Notifications</div>
       <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Get a real browser notification the moment a Trial Gate or Bonus Effort Day appears, or when your streak is at risk - on top of the full-screen alerts in the app.</p>
       <button class="btn${notifStatus==='granted'?' ghost':''} sm" onclick="enableTrialNotifications()" ${(notifStatus==='granted'||notifStatus==='unsupported')?'disabled':''}>
@@ -3824,7 +3899,7 @@ function render(){
       ${notifStatus==='denied'?`<p class="note" style="margin-top:8px">Notifications are blocked for this site in your browser settings - re-enable them there if you want this.</p>`:''}
       ${isIOS?`<p class="note" style="margin-top:8px">On iPhone, this only works if the app is added to your Home Screen - Safari tabs don't support notifications.</p>`:''}
       <p class="note" style="margin-top:8px">Also only fires while the app is open somewhere, not when it's fully closed.</p>
-    </section>
+    </section>`}
 
     ${myIsAdmin ? `
     <section class="win">
@@ -3844,7 +3919,7 @@ function render(){
     </div>` : ''}
 
     <div class="foot">Arise.</div>
-    <button class="reset" onclick="hardReset()">Reset on awakening (erase data)</button>
+    ${viewOnly ? '' : `<button class="reset" onclick="hardReset()">Reset on awakening (erase data)</button>`}
   `;
   const onSocialHome = currentTab==='social' && S && !dmWith;
   const onDm = currentTab==='social' && S && dmWith;
