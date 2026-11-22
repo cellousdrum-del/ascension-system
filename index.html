@@ -3196,6 +3196,7 @@ function render(){
     // How many real calendar days passed since we last saw you, not just "before vs after" -
     // otherwise clearing the Gate once and then never reopening the app again would freeze your
     // streak forever, since only the single last-tracked day's completion was ever checked.
+    const pendAdv = S.pendingAdv||0; S.pendingAdv = 0;
     const gap = daysBetween(S.day, today());
     const fullySkippedDays = Math.max(0, gap - 1);
     const dayActive = S.gateDoneToday || S.dailyClaimed;
@@ -3219,6 +3220,7 @@ function render(){
       }
     }
     // else: stays frozen exactly where it is - Rest included, nothing advances it automatically
+    if(pendAdv) advanceRotationBy(pendAdv);
 
     S.penaltyToday = false;
     const gapBreak = (!dayActive && S.streak>0) || (fullySkippedDays>0 && S.streak>0);
@@ -3245,6 +3247,7 @@ function render(){
         S.lastBreakRefundXp = S._lastPenaltyXp;
         S.lastBreakRefundStat = S._lastPenaltyStat;
       }
+      breakLogPush({type:gapBreak?'gap':'quest', gapFrom:gapBreak?S.lastBreakGapFrom:null, weakDay:today(), loss:S._lastPenaltyXp||0, streakBefore:S.streak});
       S.streak = 0;
       S.questOnlyStreak = 0;
       S.lastBoxStreak = 0;
@@ -3270,8 +3273,13 @@ function render(){
     S.gateDoneToday = false;
     S.gateHalfToday = false;
     S.gateHalfXpGiven = null; S.gateHalfFullShape = null; S.gateHalfGivenShape = null;
+    if(!S.led) S.led = {};
+    S.led[S.day] = {w:S.penaltyToday?1:0, f:0, p:0};
     save();
   }
+  if(!S.led) S.led = {};
+  if(!S.breakLog) S.breakLog = [];
+  if(!S.led[S.day] || S.led[S.day].w===undefined) ledPatch(S.day, {w:S.penaltyToday?1:0, f:S.mobilityClaimed?1:0});
   const info = levelFromXp(S.xp);
   const pct = info.maxed ? 100 : Math.round(info.into/info.need*100);
   const rk = rankFor(info.lvl);
@@ -3411,7 +3419,7 @@ function render(){
         ${statBox('Endurance',S.stats.end,'end')}
         ${statBox('Agility',S.stats.agi,'agi')}
       </div>
-      ${S.penaltyToday?`<div class="penalty" style="margin-top:10px">⚠ WEAKENED - streak broken. Half XP and doubled grip reps until tomorrow. <span style="text-decoration:underline;cursor:pointer" onclick="clearWeakenedManually()">Forgot a day and already backfilled it? Clear it</span></div>`:''}
+      ${S.penaltyToday?`<div class="penalty" style="margin-top:10px">⚠ WEAKENED - streak broken. Half XP and doubled grip reps until tomorrow. Forgot to log a day? Add it under Progress &gt; Log a past workout and this lifts by itself.</div>`:''}
     </section>
 
     <section class="win" data-tour="weight">
@@ -3651,7 +3659,7 @@ function render(){
       <details class="guide" style="margin-top:10px">
         <summary>Log a past workout</summary>
         <div class="guide-body">
-          <p class="note" style="margin-bottom:10px">Adds an entry to your history log. Check whichever of these you actually did that day - XP is only awarded for what's checked. Re-logging a date you've already logged corrects whichever boxes you check this time (e.g. fixing a Gate from full to half) - anything you leave unchecked stays exactly as it was. Gate or Daily Quest can cancel a streak break if backfilling closes the exact gap that caused it; Flexibility alone can't, since it doesn't count toward the streak live either.</p>
+          <p class="note" style="margin-bottom:10px">Adds an entry to your history log. Check whichever of these you actually did that day - XP is only awarded for what's checked. Re-logging a date you've already logged corrects whichever boxes you check this time (e.g. fixing a Gate from full to half) - anything you leave unchecked stays exactly as it was. Everything is recalculated automatically as if you had logged that day on time: streak, XP, streak-break penalties and the Weakened day that followed them, mystery boxes, and your Gate rotation. Gate or Daily Quest count toward the streak; Flexibility alone doesn't, same as live.</p>
           <label for="pastDate">Date</label>
           <input id="pastDate" type="date" max="${today()}">
           <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;text-transform:none;letter-spacing:normal;color:var(--ink);font-size:13px;font-weight:400">
@@ -4605,47 +4613,25 @@ function deleteHistoryEntry(d){
   if(viewOnly || !historyEntryDeletable(d)) return;
   const h = S.history[d];
   const w = S.weightLog ? S.weightLog[d] : null;
-  const xpLoss = h.xp || 0;
+  if(!confirm('Delete the log entry for '+d+(w!=null?' (including the '+fmt(w)+' kg weigh-in)':'')+'?\n\nEverything is recalculated as if that day had never been logged: its XP and stats, your streak, any streak-break penalty that day was covering, and your rotation. You can log the day again afterwards.')) return;
   const statLoss = {};
   [h.gateStatGains, h.dailyStatGains].forEach(g=>{
     if(g) Object.keys(g).forEach(k=>{ statLoss[k] = (statLoss[k]||0) + g[k]; });
   });
-  const statTxt = Object.keys(statLoss).map(k=>'-'+statLoss[k]+' '+k.toUpperCase()).join(', ');
-  if(!confirm('Delete the log entry for '+d+(w!=null?' (including the '+fmt(w)+' kg weigh-in)':'')+'?\n\n'
-    +'This removes '+xpLoss+' XP'+(statTxt?' and '+statTxt:'')+', and shortens your streak if that day was part of it. You can log the day again afterwards.')) return;
-
-  const beforeLvl = levelFromXp(S.xp).lvl;
-  S.xp = Math.max(0, S.xp - xpLoss);
-  Object.keys(statLoss).forEach(k=>{ S.stats[k] = Math.max(0, (S.stats[k]||0) - statLoss[k]); });
-
-  // If the day was inside the current streak run, the run now ends at the gap: keep only the
-  // days after it. Recorded as a pending break gap (no penalty) so re-logging that exact day
-  // restores the full streak through tryCancelStreakBreak(), same as backfilling a missed day.
-  // Today is different - it isn't over yet, so the run simply falls back to yesterday.
-  let streakNote = '';
-  if(dayCountsForStreak(h) && S.streak>0 && S.lastActive && d<=S.lastActive && daysBetween(d, S.lastActive)<=S.streak-1){
-    const before = S.streak;
-    if(d===today()){
-      S.streak = before - 1;
-      S.lastActive = S.streak>0 ? yesterday() : null;
-    } else {
-      const after = daysBetween(d, S.lastActive);
-      if(!S.lastBreakGapFrom && !S.penaltyToday){
-        S.lastBreakGapFrom = d; S.lastBreakGapTo = d;
-        S.lastBreakStreakBefore = before - 1 - after;
-        S.lastBreakRefundXp = 0; S.lastBreakRefundStat = null;
-      }
-      S.streak = after;
-    }
-    streakNote = ' Streak '+before+' → '+S.streak+'.';
-  }
-
-  delete S.history[d];
-  if(w!=null) delete S.weightLog[d];
+  const wasGate = !!h.gate;
+  const beforeLvl = levelFromXp(S.xp).lvl, xpBefore = S.xp;
+  const rf = reflowTimeline(()=>{
+    Object.keys(statLoss).forEach(k=>{ S.stats[k] = Math.max(0, (S.stats[k]||0) - statLoss[k]); });
+    delete S.history[d];
+    if(w!=null) delete S.weightLog[d];
+    if(S.led) delete S.led[d];
+  });
+  if(wasGate) noteBackfilledGate(-1);
   save();
   render();
   const afterLvl = levelFromXp(S.xp).lvl;
-  toast('Entry deleted', d+' removed (-'+xpLoss+' XP'+(statTxt?', '+statTxt:'')+').'+streakNote+(afterLvl<beforeLvl?' Back to level '+afterLvl+'.':''));
+  const sm = reflowSummary(rf, xpBefore);
+  toast('Entry deleted', d+' removed ('+(sm.net>=0?'+':'')+sm.net+' XP net). '+sm.text+(afterLvl<beforeLvl?' Back to level '+afterLvl+'.':''));
 }
 function logPastWorkout(){
   if(viewOnly) return;
@@ -4672,103 +4658,87 @@ function logPastWorkout(){
   const existing = S.history[d];
   if(existing && !confirm('This date already has an entry. Checked boxes below will correct that part of the day (its old XP/stats removed, the new amount applied) - anything left unchecked stays exactly as it was. Continue?')) return;
 
-  const weightAlreadyLogged = S.weightLog[d]!=null;
-
-  const beforeLvl = levelFromXp(S.xp).lvl;
-  const gains = {};
-  const addedLabels = [];
-  let xpGain = 0;
-  const entry = Object.assign({manual:true}, existing);
-
-  // Each category below is fully self-contained and always re-evaluates if checked (no more
-  // "already awarded, skip" gate) - reversing whatever it previously contributed before applying
-  // the new amount, so re-logging a date corrects it instead of just stacking on top or being
-  // silently ignored. Categories left unchecked this time are never touched.
+  // Resolve the Gate before anything changes, so a bad pick leaves the account untouched.
+  let gateMeta = null;
   if(gateDone){
     const half = document.getElementById('pastGateHalf').checked;
-    let gateName, dayStatKey;
     if(gSel.indexOf('custom:')===0){
       const dayId = gSel.slice(7);
       const routine = activeRoutine();
       const day = routine ? (routine.days||[]).find(x=>x.id===dayId) : null;
       if(!day){ toast('Pick a day','Select which custom day you did - your active routine may have changed.'); return; }
-      entry.gate = 'custom'; entry.customName = day.name; entry.customIcon = day.icon; entry.customColor = day.color;
-      gateName = day.name;
-      dayStatKey = day.stat;
+      gateMeta = {half, custom:day, name:day.name, statKey:day.stat};
     } else {
-      entry.gate = gSel;
-      delete entry.customName; delete entry.customIcon; delete entry.customColor;
-      gateName = GATES[gSel].name;
+      gateMeta = {half, id:gSel, name:GATES[gSel].name, statKey:null};
     }
-    // Reverse whatever this Gate previously contributed BEFORE computing the new shape - the
-    // "weighted toward lowest stat" split depends on current S.stats, so computing it against
-    // the not-yet-reversed old amounts would skew which stats the new shape favors.
-    const oldGateStats = (existing && existing.gateStatGains) || {};
-    const oldGateXp = (existing && (existing.gateXp!==undefined ? existing.gateXp : (existing.gateAwarded?100:0))) || 0;
-    Object.keys(oldGateStats).forEach(k=>{ S.stats[k] = (S.stats[k]||0) - oldGateStats[k]; });
-    const shape = dayStatKey ? {[dayStatKey]:1} : statSplitShape(d+'_gate');
-    const newShape = {};
-    Object.keys(shape).forEach(k=>{ const amt = half ? Math.round(shape[k]*0.5) : shape[k]; if(amt>0) newShape[k]=amt; });
-    const newGateXp = half ? Math.round(100/2) : 100;
-    Object.keys(newShape).forEach(k=>{ S.stats[k] = (S.stats[k]||0) + newShape[k]; gains[k] = (gains[k]||0) + newShape[k]; });
-    xpGain += newGateXp - oldGateXp;
-    entry.gateXp = newGateXp;
-    entry.gateStatGains = newShape;
-    entry.gateHalf = half;
-    entry.gateAwarded = true;
-    addedLabels.push(gateName+(half?' half-cleared':' cleared'));
-  }
-  if(dailyDone){
-    const oldDailyStats = (existing && existing.dailyStatGains) || {};
-    const oldDailyXp = (existing && (existing.dailyXp!==undefined ? existing.dailyXp : (existing.dailyAwarded?30:0))) || 0;
-    Object.keys(oldDailyStats).forEach(k=>{ S.stats[k] = (S.stats[k]||0) - oldDailyStats[k]; });
-    const shape = statSplitShape(d+'_daily');
-    Object.keys(shape).forEach(k=>{ S.stats[k] = (S.stats[k]||0) + shape[k]; gains[k] = (gains[k]||0) + shape[k]; });
-    xpGain += 30 - oldDailyXp;
-    entry.dailyXp = 30;
-    entry.dailyStatGains = shape;
-    entry.dailyDone = true;
-    entry.dailyAwarded = true;
-    addedLabels.push('Daily Quest');
-  }
-  if(flexDone){
-    const oldFlexXp = (existing && (existing.flexXp!==undefined ? existing.flexXp : (existing.flexAwarded?20:0))) || 0;
-    xpGain += 20 - oldFlexXp;
-    entry.flexXp = 20;
-    entry.flexDone = true;
-    entry.flexAwarded = true;
-    addedLabels.push('Flexibility');
-  }
-  if(weightOk){
-    S.weightLog[d] = w;
-    if(!weightAlreadyLogged){ xpGain += 10; addedLabels.push('weight'); }
   }
 
-  entry.xp = Math.max(0, ((existing && existing.xp) || 0) + xpGain);
-  S.xp += xpGain;
-  S.history[d] = entry;
+  const weightAlreadyLogged = S.weightLog[d]!=null;
+  const wasGateDay = !!(existing && existing.gate);
+  const beforeLvl = levelFromXp(S.xp).lvl, xpBefore = S.xp;
+  const gains = {};
+  const addedLabels = [];
+  const entry = Object.assign({manual:true}, existing);
 
-  // Streak follows the same rule as live play: only Gate or Daily Quest count. If this
-  // backfill fully closes the exact gap that caused the most recent break, the break is
-  // cancelled - XP and the stat point it cost are refunded, and the streak continues instead
-  // of having restarted from 0.
-  let cancelResult = null;
-  let streakUpdated = false;
-  const inPendingGap = !!(S.lastBreakGapFrom && d >= S.lastBreakGapFrom && d <= S.lastBreakGapTo);
-  if(dayCountsForStreak(entry)){
-    cancelResult = tryCancelStreakBreak(d);
-    if(cancelResult && cancelResult.refundStat){
-      gains[cancelResult.refundStat] = (gains[cancelResult.refundStat]||0)+1;
+  // Stats and the entry itself change here. XP, streak, penalties, weakened days, boxes and the
+  // rotation are NOT touched by hand any more: reflowTimeline() replays the whole log before and
+  // after this edit and applies the difference, so the day counts exactly as if logged on time.
+  const rf = reflowTimeline(()=>{
+    if(gateDone){
+      const { half } = gateMeta;
+      if(gateMeta.custom){
+        const day = gateMeta.custom;
+        entry.gate = 'custom'; entry.customName = day.name; entry.customIcon = day.icon; entry.customColor = day.color;
+      } else {
+        entry.gate = gateMeta.id;
+        delete entry.customName; delete entry.customIcon; delete entry.customColor;
+      }
+      // Reverse what this Gate previously gave in stats BEFORE computing the new shape - the
+      // "weighted toward lowest stat" split depends on the current S.stats.
+      const oldGateStats = (existing && existing.gateStatGains) || {};
+      Object.keys(oldGateStats).forEach(k=>{ S.stats[k] = (S.stats[k]||0) - oldGateStats[k]; });
+      const shape = gateMeta.statKey ? {[gateMeta.statKey]:1} : statSplitShape(d+'_gate');
+      const newShape = {};
+      Object.keys(shape).forEach(k=>{ const amt = half ? Math.round(shape[k]*0.5) : shape[k]; if(amt>0) newShape[k]=amt; });
+      Object.keys(newShape).forEach(k=>{ S.stats[k] = (S.stats[k]||0) + newShape[k]; gains[k] = (gains[k]||0) + newShape[k]; });
+      entry.gateStatGains = newShape;
+      entry.gateHalf = half;
+      entry.gateAwarded = true;
+      addedLabels.push(gateMeta.name+(half?' half-cleared':' cleared'));
     }
-    // A day still inside an unclosed gap doesn't extend the streak on its own - that would
-    // double-count it once the gap later gets fully covered and the break is cancelled below.
-    if(!cancelResult && !inPendingGap && (S.lastActive==null || d===nextDay(S.lastActive))){
-      S.streak = (S.lastActive==null) ? 1 : S.streak+1;
-      S.lastActive = d;
-      streakUpdated = true;
-      grantBoxIfEarned();
+    if(dailyDone){
+      const oldDailyStats = (existing && existing.dailyStatGains) || {};
+      Object.keys(oldDailyStats).forEach(k=>{ S.stats[k] = (S.stats[k]||0) - oldDailyStats[k]; });
+      const shape = statSplitShape(d+'_daily');
+      Object.keys(shape).forEach(k=>{ S.stats[k] = (S.stats[k]||0) + shape[k]; gains[k] = (gains[k]||0) + shape[k]; });
+      entry.dailyStatGains = shape;
+      entry.dailyDone = true;
+      entry.dailyAwarded = true;
+      addedLabels.push('Daily Quest');
     }
-  }
+    if(flexDone){
+      entry.flexDone = true;
+      entry.flexAwarded = true;
+      addedLabels.push('Flexibility');
+    }
+    if(weightOk){
+      S.weightLog[d] = w;
+      if(!weightAlreadyLogged) addedLabels.push('weight');
+    }
+    S.history[d] = entry;
+    const old = (S.led && S.led[d] && S.led[d].w!==undefined) ? S.led[d] : (existing && existing.manual ? {f:(existing.flexDone||existing.flexAwarded)?1:0, p:0} : {});
+    ledPatch(d, {
+      w: old.w ? 1 : 0,
+      f: (flexDone || old.f) ? 1 : 0,
+      p: ((weightOk && !weightAlreadyLogged) || old.p) ? 1 : 0
+    });
+  });
+
+  // The entry records what the day is worth under the timeline that now applies to it.
+  const parts = dayParts(entry, !!(S.led[d] && S.led[d].w), S.led[d]);
+  entry.xp = parts.total;
+  entry.gateXp = parts.gate; entry.dailyXp = parts.daily; entry.flexXp = parts.flex;
+  if(entry.gate && !wasGateDay) noteBackfilledGate(1);
 
   if(Object.keys(gains).length) S._upStats = gains;
   save();
@@ -4780,17 +4750,8 @@ function logPastWorkout(){
   } else if(!addedLabels.length){
     toast('Nothing new','Everything checked was already logged for this date.');
   } else {
-    let msg = addedLabels.join(', ')+' added for '+d+(xpGain?' ('+(xpGain>0?'+':'')+xpGain+' XP)':'')+'.';
-    if(cancelResult){
-      const bits = [];
-      if(cancelResult.refundXp) bits.push('+'+cancelResult.refundXp+' XP');
-      if(cancelResult.refundStat) bits.push('+1 '+PENALTY_STAT_LABEL[cancelResult.refundStat]);
-      msg += ' Streak break cancelled'+(bits.length?' - '+bits.join(' and ')+' refunded':'')+' - streak restored to '+S.streak+'.';
-      if(cancelResult.wasWeakened) msg += ' No longer weakened today.';
-    } else if(streakUpdated){
-      msg += ' Streak updated.';
-    }
-    toast('Logged', msg);
+    const sm = reflowSummary(rf, xpBefore);
+    toast('Logged', addedLabels.join(', ')+' added for '+d+' ('+(sm.net>=0?'+':'')+sm.net+' XP net). '+sm.text);
   }
   if(Object.keys(gains).length) setTimeout(()=>{ S._upStats=null; },1800);
 }
@@ -4926,6 +4887,7 @@ function claimMobility(){
   const before=levelFromXp(S.xp).lvl;
   const xpGain = weakened ? Math.round(20/2) : 20;
   S.xp+=xpGain; S.mobilityClaimed=true;
+  ledPatch(S.day, {f:1});
   save();
   const after=levelFromXp(S.xp).lvl;
   render();
@@ -4983,6 +4945,7 @@ function logWeight(){
     const weakened = !!S.penaltyToday;
     const xpGain = weakened ? Math.round(10/2) : 10;
     S.xp+=xpGain;
+    ledPatch(S.day, {p:1});
     save(); render();
     toast('Ascension','Weight logged - +'+xpGain+' XP'+(weakened?' (weakened, halved)':''));
   } else { render(); toast('Logged','Weight updated.'); }
@@ -5026,6 +4989,8 @@ function bumpStreak(){
     applyStreakPenalty();
     S.lastBreakRefundXp = S._lastPenaltyXp;
     S.lastBreakRefundStat = S._lastPenaltyStat;
+    breakLogPush({type:'gap', gapFrom:S.lastBreakGapFrom, weakDay:today(), loss:S._lastPenaltyXp||0, streakBefore:S.lastBreakStreakBefore});
+    ledPatch(today(), {w:1});
     S.lastBoxStreak = 0;
   }
   S.streak = (S.lastActive===y) ? S.streak+1 : 1;
@@ -5116,6 +5081,285 @@ function tryCancelStreakBreak(d){
   S.lastBreakRefundXp = null;
   S.lastBreakRefundStat = null;
   return {refundXp, refundStat, gapDays, wasWeakened};
+}
+/* ---------- Timeline engine: a day added afterwards behaves exactly like one logged on time ----------
+   The day log (S.history) decides, day by day, whether the streak lives, breaks, and which day is
+   "weakened" (half XP) after a break. simulateTimeline() replays that rule over the whole log.
+   reflowTimeline() takes an edit (add / correct / delete a day), simulates the log before and after,
+   and applies the DIFFERENCE to the live state: XP (earnings of every day whose weakened status
+   flipped, plus penalties that appear or disappear), streak, quest-only counter, weakened flag,
+   mystery boxes owed. Applying a difference, not an absolute rebuild, keeps old accounts whose
+   history predates these rules from being rewritten. S.led[day] = {w: weakened, f: flexibility
+   claimed, p: weight XP given} and S.breakLog (exact penalty paid per break) are written going
+   forward so the numbers stay exact; older days are inferred from the replay. */
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function prevDayOf(d){ return ymd(new Date(new Date(d+'T12:00:00Z').getTime()-864e5)); }
+function simulateTimeline(hist, T, hints){
+  const res = {streak:0, lastActive:null, qos:0, runs:[], weak:new Set(), breaks:[]};
+  const keys = Object.keys(hist||{}).filter(k=>DAY_RE.test(k)).sort();
+  if(!keys.length || keys[0]>T) return res;
+  let streak=0, qos=0, run=0, last=null, gap=null, pd=null;
+  for(let d=keys[0]; d<=T; d=nextDay(d)){
+    const h = hist[d];
+    const gateAct = !!(h && h.gate);
+    const questAct = !gateAct && !!(h && h.dailyDone);
+    if(gateAct || questAct){
+      if(gap){
+        let wd = d;
+        const hint = hints && hints[gap.gapFrom];
+        if(hint && hint>pd && hint<=d) wd = hint;
+        gap.gapTo = prevDayOf(wd); gap.weakDay = wd;
+        res.weak.add(wd); res.breaks.push(gap); gap = null;
+      }
+      streak++; run++; last = d;
+      if(gateAct) qos = 0;
+      if(questAct && d<T){
+        if(qos>=3){
+          const wd = nextDay(d);
+          res.breaks.push({type:'quest', gapFrom:null, gapTo:null, weakDay:wd, streakBefore:streak});
+          res.weak.add(wd); res.runs.push(run); run=0; streak=0; qos=0;
+        } else qos++;
+      }
+    } else if(d<T && streak>0 && !gap){
+      gap = {type:'gap', gapFrom:d, gapTo:null, weakDay:null, streakBefore:streak};
+      res.runs.push(run); run=0; streak=0; qos=0;
+    }
+    pd = d;
+  }
+  if(gap){ gap.gapTo = prevDayOf(T); gap.weakDay = T; res.weak.add(T); res.breaks.push(gap); }
+  res.runs.push(run);
+  res.streak = streak; res.lastActive = last; res.qos = qos;
+  return res;
+}
+// Same arithmetic as applyStreakPenalty(), without touching S: what a break costs at this much XP.
+function penaltyEstimate(xp){
+  const lvl = levelFromXp(xp).lvl;
+  const floorLvl = rankFor(lvl).min;
+  let floorXp = 0;
+  for(let l=1; l<floorLvl; l++) floorXp += xpNeeded(l);
+  const target = Math.max(floorXp, xp - Math.round(xpNeeded(lvl)*0.20));
+  return Math.max(0, xp - target);
+}
+function recordedLossOf(b){
+  const e = (S.breakLog||[]).find(x=> b.type==='gap' ? (x.type==='gap' && x.gapFrom===b.gapFrom) : (x.type==='quest' && x.weakDay===b.weakDay));
+  return (e && typeof e.loss==='number') ? e.loss : null;
+}
+function ledPatch(d, patch){
+  if(!S.led) S.led = {};
+  S.led[d] = Object.assign({}, S.led[d], patch);
+}
+function breakLogPush(b){
+  if(!S.breakLog) S.breakLog = [];
+  S.breakLog.push(b);
+  if(S.breakLog.length>80) S.breakLog.splice(0, S.breakLog.length-80);
+}
+function ledOf(d){ const l = S.led && S.led[d]; return (l && l.w!==undefined) ? l : null; }
+function dayWeakReal(d, h, sim){ const l = ledOf(d); if(l) return !!l.w; return (h && h.manual) ? false : sim.weak.has(d); }
+function dayFlagsReal(d, h){
+  const l = ledOf(d);
+  if(l) return l;
+  return (h && h.manual) ? {f:(h.flexDone||h.flexAwarded)?1:0, p:0} : null;
+}
+// What one day earned. Each part is rounded the way the live award functions round it.
+function dayParts(h, weak, l){
+  const p = {gate:0, daily:0, flex:0, weight:0};
+  if(h && h.gate && h.gate!=='rest'){
+    const base = h.trial ? 120 : 100;
+    const full = weak ? Math.round(base/2) : base;
+    p.gate = (h.half || h.gateHalf) ? Math.round(full/2) : full;
+  }
+  if(h && h.dailyDone) p.daily = weak ? 15 : 30;
+  if(l && l.f) p.flex = weak ? 10 : 20;
+  if(l && l.p) p.weight = weak ? 5 : 10;
+  p.total = p.gate + p.daily + p.flex + p.weight;
+  return p;
+}
+function breakKey(b){ return b.type+'|'+(b.type==='gap' ? b.gapFrom : b.weakDay); }
+function reflowTimeline(mutate){
+  const T = S.day;
+  const xp0 = S.xp, streak0 = S.streak||0;
+  const hints = {};
+  (S.breakLog||[]).forEach(b=>{ if(b.type==='gap' && b.gapFrom && b.weakDay) hints[b.gapFrom] = b.weakDay; });
+  const oldSim = simulateTimeline(S.history, T, hints);
+  const realFlags = {}, earnedBy = {};
+  let real = 0;
+  Object.keys(S.history).filter(k=>DAY_RE.test(k)).forEach(d=>{
+    const h = S.history[d];
+    realFlags[d] = dayFlagsReal(d, h);
+    earnedBy[d] = dayParts(h, dayWeakReal(d, h, oldSim), realFlags[d]).total;
+    real += earnedBy[d];
+  });
+  // What each existing break cost, and how much XP there was just before each day: walk the log
+  // backwards from today's XP, undoing each day's earnings and each penalty. A penalty is 20% of
+  // the level's requirement, so a break that did not exist yet is priced at the level of its day.
+  const oldLossMap = {}, xpBefore = {};
+  {
+    const brByWd = {};
+    oldSim.breaks.forEach(b=>{ (brByWd[b.weakDay] = brByWd[b.weakDay] || []).push(b); });
+    const histKeys = Object.keys(S.history).filter(k=>DAY_RE.test(k)).sort();
+    const firstDay = histKeys.length ? histKeys[0] : T;
+    let R = xp0;
+    for(let d=T; d>=firstDay; d=prevDayOf(d)){
+      R -= (earnedBy[d]||0);
+      (brByWd[d]||[]).forEach(b=>{
+        let L = recordedLossOf(b);
+        if(L===null) L = penaltyEstimate(Math.max(0, R + penaltyEstimate(Math.max(0, R))));
+        oldLossMap[breakKey(b)] = L;
+        R += L;
+      });
+      xpBefore[d] = Math.max(0, R);
+    }
+  }
+  const newEarnedBy = {};
+  const lossOfNew = b => {
+    const k = breakKey(b);
+    if(oldLossMap[k]!==undefined) return oldLossMap[k];
+    const rec = recordedLossOf(b);
+    if(rec!==null) return rec;
+    let base = xpBefore[b.weakDay]!==undefined ? xpBefore[b.weakDay] : xp0;
+    Object.keys(Object.assign({}, earnedBy, newEarnedBy)).forEach(d=>{ if(d < b.weakDay) base += (newEarnedBy[d]||0) - (earnedBy[d]||0); });
+    return penaltyEstimate(Math.max(0, base));
+  };
+  const hadToday = S.history[T];
+  const weakRealToday = !!S.penaltyToday;
+  const extraReal = (hadToday && hadToday.dailyDone) ? 0 : (S.dailyQuestXpGiven||0);
+  const oldLoss = oldSim.breaks.reduce((a,b)=>a+oldLossMap[breakKey(b)], 0);
+
+  mutate();
+
+  const newSim = simulateTimeline(S.history, T, hints);
+  const newKeys = Object.keys(S.history).filter(k=>DAY_RE.test(k));
+  let nw = 0;
+  const flips = [];
+  newKeys.forEach(d=>{
+    const h = S.history[d];
+    const fl = (S.led && S.led[d] && S.led[d].w!==undefined) ? S.led[d] : (realFlags[d]!==undefined ? realFlags[d] : dayFlagsReal(d, h));
+    const wn = newSim.weak.has(d);
+    newEarnedBy[d] = dayParts(h, wn, fl).total;
+    nw += newEarnedBy[d];
+  });
+  const weakNewToday = newSim.weak.has(T);
+  let extraNew = extraReal;
+  if(extraReal){
+    if(weakNewToday && !weakRealToday) extraNew = Math.round(extraReal/2);
+    else if(!weakNewToday && weakRealToday) extraNew = extraReal*2;
+  }
+  const newLoss = newSim.breaks.reduce((a,b)=>a+lossOfNew(b), 0);
+  const dEarn = (nw - real) + (extraNew - extraReal);
+  const dPen = newLoss - oldLoss;
+  S.xp = Math.max(0, xp0 + dEarn - dPen);
+
+  // Streak and friends: absolute when the replay of the old log reproduces the live state,
+  // otherwise only the difference (an account whose history predates the current rules).
+  const consistent = (oldSim.streak===streak0);
+  S.streak = consistent ? newSim.streak : Math.max(0, streak0 + newSim.streak - oldSim.streak);
+  if(newSim.lastActive && (!S.lastActive || newSim.lastActive > S.lastActive || consistent)) S.lastActive = newSim.lastActive;
+  if(consistent) S.questOnlyStreak = newSim.qos;
+  S.penaltyToday = weakNewToday;
+
+  // Today's own partial state follows the weakened flip.
+  if(weakNewToday!==weakRealToday){
+    if(extraReal) S.dailyQuestXpGiven = extraNew;
+    if(S.gateHalfToday && S.history[T]) S.gateHalfXpGiven = dayParts(S.history[T], weakNewToday, null).gate;
+  }
+
+  // Mystery boxes: every 7 days inside one unbroken run. Only ever add, never take items away.
+  const owed = sm => sm.runs.reduce((a,r)=>a+Math.floor(r/7), 0);
+  const dBoxes = owed(newSim) - owed(oldSim);
+  if(dBoxes>0){
+    const rank = rankFor(levelFromXp(S.xp).lvl).r;
+    if(!S.avatarItems) S.avatarItems = [];
+    let item = null;
+    for(let i=0;i<dBoxes;i++){
+      item = pickBoxItem(Math.max(7, (Math.floor(S.streak/7)-dBoxes+1+i)*7), S.day, rank);
+      S.avatarItems.push(item.id);
+    }
+    S._newBoxItem = item;
+  }
+  else if(dBoxes<0 && consistent && S.avatarItems){
+    const back = Math.min(-dBoxes, S.avatarItems.length);
+    for(let i=0;i<back;i++){
+      const id = S.avatarItems.pop();
+      if(S.equipped) Object.keys(S.equipped).forEach(k=>{ if(S.equipped[k]===id) delete S.equipped[k]; });
+    }
+  }
+  if(consistent && (dBoxes!==0 || newSim.streak!==oldSim.streak)) S.lastBoxStreak = Math.floor(S.streak/7)*7;
+
+  // Record what is now true, so the next edit starts from facts instead of inference.
+  if(!S.led) S.led = {};
+  const flipped = [];
+  newKeys.concat(DAY_RE.test(T) && !S.history[T] ? [T] : []).forEach(d=>{
+    const h = S.history[d];
+    const fl = (S.led[d] && S.led[d].w!==undefined) ? S.led[d] : (realFlags[d]!==undefined ? realFlags[d] : dayFlagsReal(d, h));
+    const before = h ? dayWeakReal(d, h, oldSim) : (d===T ? weakRealToday : false);
+    const after = newSim.weak.has(d);
+    if(before!==after) flipped.push({day:d, now:after});
+    S.led[d] = {w:after?1:0, f:(fl&&fl.f)?1:0, p:(fl&&fl.p)?1:0};
+  });
+  S.breakLog = newSim.breaks.map(b=>({type:b.type, gapFrom:b.gapFrom, weakDay:b.weakDay, streakBefore:b.streakBefore, loss:lossOfNew(b)})).slice(-80);
+  S.lastBreakGapFrom = null; S.lastBreakGapTo = null; S.lastBreakStreakBefore = null;
+  S.lastBreakRefundXp = null; S.lastBreakRefundStat = null;
+
+  const oldKeys = new Set(oldSim.breaks.map(breakKey)), newKeysB = new Set(newSim.breaks.map(breakKey));
+  return {
+    dEarn, dPen, oldStreak:streak0, newStreak:S.streak, boxes:Math.max(0, dBoxes), flipped,
+    boxesBack: Math.max(0, -dBoxes),
+    cancelled: oldSim.breaks.filter(b=>!newKeysB.has(breakKey(b))).length,
+    added: newSim.breaks.filter(b=>!oldKeys.has(breakKey(b))).length,
+    newSim, oldSim
+  };
+}
+// Walking the rotation / deload counters the same way the day rollover does for a cleared Gate.
+function advanceRotationBy(n){
+  if(n<0){
+    if(!activeRoutine()) for(let i=0;i<-n;i++) S.cycleIndex = (S.cycleIndex - 1 + activeCycle().length) % activeCycle().length;
+    return;
+  }
+  for(let i=0;i<n;i++){
+    const r = activeRoutine();
+    if(r){
+      const cycle = r.restCycle||6;
+      const wasRest = (S.customTrainingSlot||0) >= cycle;
+      if(wasRest) S.customTrainingSlot = 0;
+      else {
+        S.customTrainingSlot = (S.customTrainingSlot||0) + 1;
+        S.customDayPointer = ((S.customDayPointer||0) + 1) % Math.max(1, (r.days||[]).length);
+      }
+    } else {
+      S.cycleIndex = (S.cycleIndex + 1) % activeCycle().length;
+    }
+  }
+}
+function todayGateEngaged(){
+  return !!(S.gateDoneToday || S.gateHalfToday || Object.values(S.exSets||{}).some(v=>v>0) || Object.values(S.gripExSets||{}).some(v=>v>0));
+}
+// A Gate day added (delta 1) or removed (-1) after the fact moves the rotation and the deload
+// counter exactly as if it had been cleared on its day. If today's Gate is already under way the
+// rotation move waits for tonight's rollover so today's own Gate is not swapped under the user.
+function noteBackfilledGate(delta){
+  if(!delta) return;
+  if(delta>0){
+    if(todayGateEngaged()) S.pendingAdv = (S.pendingAdv||0) + delta; else advanceRotationBy(delta);
+    if(deloadActive()) S.deload.left = Math.max(0, (S.deload.left||0)-1);
+    else S.sessionsSinceDeload = (S.sessionsSinceDeload||0) + 1;
+  } else {
+    if(todayGateEngaged()) S.pendingAdv = (S.pendingAdv||0) - 1; else advanceRotationBy(-1);
+    S.sessionsSinceDeload = Math.max(0, (S.sessionsSinceDeload||0) - 1);
+  }
+}
+function reflowSummary(rf, xpBefore){
+  const bits = [];
+  const net = S.xp - xpBefore;
+  if(rf.newStreak!==rf.oldStreak) bits.push('Streak '+rf.oldStreak+' to '+rf.newStreak+'.');
+  if(rf.cancelled) bits.push((rf.cancelled===1?'A streak break':'Streak breaks')+' undone'+(rf.dPen<0?' (+'+(-rf.dPen)+' XP penalty refunded)':'')+'.');
+  else if(rf.dPen>0) bits.push('Penalty applied (-'+rf.dPen+' XP).');
+  if(rf.added) bits.push('That gap still breaks the streak ('+rf.added+' new break'+(rf.added===1?'':'s')+').');
+  const lifted = rf.flipped.filter(f=>!f.now).length, imposed = rf.flipped.filter(f=>f.now).length;
+  if(lifted) bits.push('Weakened status lifted on '+lifted+' day'+(lifted===1?'':'s')+'.');
+  if(imposed) bits.push('Weakened status moved onto '+imposed+' day'+(imposed===1?'':'s')+'.');
+  if(rf.boxes) bits.push('+'+rf.boxes+' mystery box'+(rf.boxes===1?'':'es')+'.');
+  if(rf.boxesBack) bits.push('-'+rf.boxesBack+' mystery box'+(rf.boxesBack===1?'':'es')+' (no longer earned).');
+  return {net, text: bits.join(' ')};
 }
 // Manual escape hatch, narrowly scoped: only for a break caused by forgetting to log a
 // training day where the gap has since been backfilled (e.g. the pending gap had already been
