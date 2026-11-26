@@ -1529,6 +1529,7 @@ let lastDmSnapshotMsgs = [];
 let friendsList = [];
 let incomingRequests = [];
 let friendUids = new Set();
+let allHunters = null;   // every other account, for the Social roster (null until loaded)
 let outgoingPendingUids = new Set();
 let incomingPendingUids = new Set();
 let reqWatchUnsub = null;
@@ -1709,7 +1710,7 @@ async function onAuthReady(user){
     stopDmUnreadWatcher();
     stopSyncWatcher();
     currentUid = null; S = null; ownS = null; myUsername = null; myIsAdmin = false;
-    dmWith = null; dmMsgs = []; friendsList = []; incomingRequests = [];
+    dmWith = null; dmMsgs = []; friendsList = []; incomingRequests = []; allHunters = null;
     friendUids = new Set(); outgoingPendingUids = new Set(); incomingPendingUids = new Set();
     viewOnly = null;
     currentTab = 'home';
@@ -1903,7 +1904,7 @@ function stopAllWatchers(){
   stopUnreadWatcher(); stopRequestWatcher(); stopDmUnreadWatcher(); stopSyncWatcher();
 }
 function resetViewUi(){
-  friendsList = []; incomingRequests = []; friendUids = new Set();
+  friendsList = []; incomingRequests = []; friendUids = new Set(); allHunters = null;
   outgoingPendingUids = new Set(); incomingPendingUids = new Set();
   dmWith = null; dmMsgs = []; chatMessages = [];
   historyNav = {level:'years', year:null, month:null}; historyOpen = false;
@@ -1915,6 +1916,7 @@ async function viewProfile(username){
   const uname = (username||'').trim().toLowerCase();
   if(!uname) return;
   if(!(viewOnly ? viewerIsAdmin : myIsAdmin)) return;
+  if(viewOnly && uname===ownUsername){ exitViewOnly(); return; }
   if(uname===(viewOnly ? viewOnly : myUsername)){ toast('That is you','Already viewing this profile.'); return; }
   try{
     const q = window.fb.query(window.fb.collection(window.fb.db,'users'), window.fb.where('username','==',uname));
@@ -2107,19 +2109,18 @@ async function loadFriendsData(){
     accFromQ.forEach(d=>{ const v=d.data(); accepted.push({reqId:d.id, uid:v.toUid, username:v.toUsername}); });
     accToQ.forEach(d=>{ const v=d.data(); accepted.push({reqId:d.id, uid:v.fromUid, username:v.fromUsername}); });
     friendUids = new Set(accepted.map(f=>f.uid));
-    const stats = await Promise.all(accepted.map(async f=>{
-      try{
-        const snap = await window.fb.getDoc(window.fb.doc(window.fb.db,'users',f.uid));
-        if(snap.exists()){
-          const u = snap.data();
-          const lvl = levelFromXp(u.xp||0).lvl;
-          return Object.assign({}, f, { trainedDays: Object.keys(u.history||{}).length, streak: u.streak||0, level: lvl, rank: rankFor(lvl).r });
-        }
-      }catch(e){}
-      return Object.assign({}, f, { trainedDays: 0, streak: 0, level: 1, rank: 'E' });
-    }));
+    // One read of the whole roster covers both the friends' stats and the All Hunters list.
+    const usersSnap = await window.fb.getDocs(window.fb.collection(window.fb.db,'users'));
+    const byUid = {};
+    usersSnap.forEach(d=>{
+      const u = d.data();
+      const lvl = levelFromXp(u.xp||0).lvl;
+      byUid[d.id] = { uid:d.id, username:u.username||'', banned:!!u.banned, trainedDays: Object.keys(u.history||{}).length, streak: u.streak||0, level: lvl, rank: rankFor(lvl).r };
+    });
+    const stats = accepted.map(f=>Object.assign({ trainedDays: 0, streak: 0, level: 1, rank: 'E' }, byUid[f.uid]||{}, f));
     stats.sort((a,b)=>a.username.localeCompare(b.username));
     friendsList = stats;
+    allHunters = Object.values(byUid).filter(h=>h.username && h.uid!==currentUid);
     const el = document.getElementById('friendsSlot');
     if(el) el.innerHTML = buildFriendsSectionsHtml();
     renderChatMessages();
@@ -2144,28 +2145,52 @@ function buildFriendsSectionsHtml(){
         </div>`).join('')}
     </section>`;
   }
+  const threads = latestDmByThread();
+  // Unread threads first, then the most recent conversations, then by name.
+  const order = (a,b)=>{
+    const ia = dmThreadId(currentUid,a.uid), ib = dmThreadId(currentUid,b.uid);
+    return (isDmThreadUnread(ib)?1:0)-(isDmThreadUnread(ia)?1:0)
+      || ((threads[ib]||{}).ts||0)-((threads[ia]||{}).ts||0)
+      || a.username.localeCompare(b.username);
+  };
+  // Banned accounts only show to the admin, or where a DM thread already exists.
+  const others = (allHunters||[]).filter(h=>!friendUids.has(h.uid) && (!h.banned || (viewOnly?viewerIsAdmin:myIsAdmin) || threads[dmThreadId(currentUid,h.uid)])).sort(order);
   html += `
     <section class="win">
       <div class="eyebrow">Friends</div>
-      ${friendsList.length ? friendsList.map(f=>{
-        const rc = RANK_COLORS[f.rank] || RANK_COLORS.E;
-        return `
-        <div class="hist-row" style="cursor:default">
-          <span onclick="openDm(${jsq(f.uid)},${jsq(f.username)})" style="cursor:pointer;display:flex;flex-direction:column;flex:1;gap:2px;min-width:0">
-            <span style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <span class="hr-n">${esc(f.username)}${isDmThreadUnread(dmThreadId(currentUid,f.uid))?'<span class="tab-dot" style="position:static;display:inline-block;margin-left:6px;vertical-align:middle"></span>':''}</span>
-              <span style="font-family:'Orbitron';font-size:12px;font-weight:700;color:${rc};text-shadow:0 0 8px ${rc}66;flex:0 0 auto">${f.rank}</span>
-            </span>
-            <span class="hr-c">Lv ${f.level} &middot; ${f.trainedDays}d trained &middot; ${f.streak}d streak</span>
-          </span>
-          <span style="display:flex;gap:8px;flex:0 0 auto;margin-left:10px">
-            <button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="openDm(${jsq(f.uid)},${jsq(f.username)})">Message</button>
-            ${viewOnly ? (viewerIsAdmin ? `<button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="viewProfile(${jsq(f.username)})">Enter</button>` : '') : `<button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="removeFriend(${jsq(f.reqId)},${jsq(f.uid)},${jsq(f.username)})">Remove</button>`}
-          </span>
-        </div>`;
-      }).join('') : '<p class="note">No friends yet - add someone from the chat below.</p>'}
+      ${friendsList.length ? friendsList.slice().sort(order).map(f=>hunterRowHtml(f,true)).join('') : '<p class="note">No friends yet - add someone from the list below.</p>'}
+    </section>
+    <section class="win">
+      <div class="eyebrow">All Hunters</div>
+      ${allHunters===null ? '<p class="note">Loading hunters...</p>' : others.length ? others.map(h=>hunterRowHtml(h,false)).join('') : '<p class="note">No other hunters to show.</p>'}
     </section>`;
   return html;
+}
+// One roster row. Anyone can be messaged. The admin gets "Enter" on every row, also while diving.
+function hunterRowHtml(h, isFriend){
+  const rc = RANK_COLORS[h.rank] || RANK_COLORS.E;
+  const canEnter = viewOnly ? viewerIsAdmin : myIsAdmin;
+  const bs = 'class="btn ghost sm" style="margin:0;padding:6px 10px;width:auto"';
+  let rel = '';
+  if(isFriend){ if(!viewOnly) rel = `<button ${bs} onclick="removeFriend(${jsq(h.reqId)},${jsq(h.uid)},${jsq(h.username)})">Remove</button>`; }
+  else if(outgoingPendingUids.has(h.uid)) rel = '<span class="note" style="font-size:10px;align-self:center">Requested</span>';
+  else if(incomingPendingUids.has(h.uid)) rel = '<span class="note" style="font-size:10px;align-self:center">Respond above</span>';
+  else rel = `<button ${bs} onclick="sendFriendRequest(${jsq(h.uid)},${jsq(h.username)})">+ Friend</button>`;
+  return `
+        <div class="hist-row" style="cursor:default;flex-wrap:wrap;row-gap:8px">
+          <span onclick="openDm(${jsq(h.uid)},${jsq(h.username)})" style="cursor:pointer;display:flex;flex-direction:column;flex:1 1 150px;gap:2px;min-width:0">
+            <span style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <span class="hr-n">${esc(h.username)}${isDmThreadUnread(dmThreadId(currentUid,h.uid))?'<span class="tab-dot" style="position:static;display:inline-block;margin-left:6px;vertical-align:middle"></span>':''}</span>
+              <span style="font-family:'Orbitron';font-size:12px;font-weight:700;color:${rc};text-shadow:0 0 8px ${rc}66;flex:0 0 auto">${h.rank}</span>
+            </span>
+            <span class="hr-c">Lv ${h.level} &middot; ${h.trainedDays}d trained &middot; ${h.streak}d streak</span>
+          </span>
+          <span style="display:flex;gap:8px;flex:0 0 auto;margin-left:auto">
+            <button ${bs} onclick="openDm(${jsq(h.uid)},${jsq(h.username)})">Message</button>
+            ${canEnter ? `<button ${bs} onclick="viewProfile(${jsq(h.username)})">Enter</button>` : ''}
+            ${rel}
+          </span>
+        </div>`;
 }
 
 /* ---------- Muscle map: which muscles each exercise works (matched on the exercise name, so it
@@ -2669,7 +2694,7 @@ const TOUR_STEPS = [
   {tab:'routine', sel:'plan', t:'Plan and deload', p:'Your next sessions in order. Skipping a day never shifts them. After about 24 cleared Gates a deload starts on its own, a stretch at half the sets, and you can start one yourself any time.'},
   {tab:'progress', sel:'tab-progress', t:'Progress tab', p:'Your weight trend, the full Ascension Log with every exercise you did each day (log past workouts and delete mistakes) and the muscle map.'},
   {tab:'avatar', sel:'tab-avatar', t:'Avatar tab', p:'Streak milestones drop mystery boxes with gear for your Hunter. Tap an item to equip it.'},
-  {tab:'social', sel:'tab-social', t:'Social tab', p:'Add friends, chat, send messages and see how you rank against other Hunters.'},
+  {tab:'social', sel:'tab-social', t:'Social tab', p:'Message any Hunter, add friends, chat and see how you rank against others.'},
   {tab:'account', sel:'btn-account', t:'Account', p:'Back up your progress, change your password or email, and manage alerts.'},
   {tab:'account', sel:'btn-help', t:'Replay anytime', p:'Tap the ? button whenever you want this tour again. That\'s everything, Hunter. Arise.'}
 ];
@@ -3849,10 +3874,11 @@ function render(){
       <details class="guide">
         <summary>How Friends &amp; Chat Work</summary>
         <div class="guide-body">
-          <p><b>Adding a friend:</b> there's no search box - find someone in Hunter Chat below (the shared chat everyone sees) and tap "+ FRIEND" next to one of their messages to send a request.</p>
+          <p><b>Messaging:</b> every Hunter is listed under Friends or All Hunters. Tap a name or "Message" to open a private DM thread - no friendship needed. DMs are separate from Hunter Chat, which everyone can read.</p>
+          <p><b>Adding a friend:</b> tap "+ Friend" in All Hunters, or next to one of their messages in Hunter Chat, to send a request.</p>
           <p><b>Requests:</b> a pending request shows "Requested" until they respond; if someone sends you one, it shows up in a Friend Requests section above your Friends list with Accept/Decline.</p>
-          <p><b>Friends list:</b> shows each friend's level, rank (colored to match their rank badge), trained days, and streak at a glance. Tap a friend's name or "Message" to open a private DM thread with them - separate from Hunter Chat, which everyone can read.</p>
-          <p><b>Unread dots:</b> a dot on the Social tab means an unread Hunter Chat message, friend request, or DM; a small dot next to a friend's name means an unread DM from them specifically.</p>
+          <p><b>Friends list:</b> shows each friend's level, rank (colored to match their rank badge), trained days, and streak at a glance.</p>
+          <p><b>Unread dots:</b> a dot on the Social tab means an unread Hunter Chat message, friend request, or DM; a small dot next to a Hunter's name means an unread DM from them specifically, and unread conversations move to the top of their list.</p>
         </div>
       </details>
     </section>
