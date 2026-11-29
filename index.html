@@ -55,6 +55,15 @@
     mask-image:radial-gradient(circle at 50% 20%, #000 30%, transparent 85%);
   }
   #app{position:relative;z-index:1;max-width:520px;margin:0 auto}
+  #dayEditor{display:none;position:fixed;inset:0;z-index:60;overflow-y:auto;overscroll-behavior:contain;background:var(--bg)}
+  #dayEditor.show{display:block}
+  body.editing-day{overflow:hidden}
+  body.editing-day .refresh-btn{display:none}
+  .ed-wrap{max-width:520px;margin:0 auto;padding:0 14px}
+  .ed-head,.ed-foot{position:sticky;z-index:2;background:var(--bg)}
+  .ed-head{top:0;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 0 10px;margin-bottom:10px;border-bottom:1px solid var(--line)}
+  .ed-head input{width:auto;flex:0 0 auto;margin:0;padding:7px 8px;font-size:14px}
+  .ed-foot{bottom:0;padding:10px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
   /* Inmersion en otra cuenta: la app se ve y se navega igual que para su dueno, pero un guardia de
      clics (viewGuard) bloquea todo lo que escribiria. Solo se anade un marco violeta y la barra. */
   #app.view-only button:disabled,#app.view-only input:disabled{opacity:.4}
@@ -404,6 +413,7 @@
 </head>
 <body>
 <div id="app"></div>
+<div id="dayEditor" role="dialog" aria-modal="true" aria-label="Edit day"></div>
 
 <div id="toast" role="status" aria-live="polite"><div class="toast-win"><div class="toast-txt"><div class="th" id="toast-h">Notification</div><div class="tb" id="toast-b"></div></div><button type="button" class="toast-act" id="toast-act" hidden>Undo</button></div></div>
 
@@ -1703,6 +1713,7 @@ async function onAuthReady(user){
     setTimeout(maybeAutoTour, 900);
   } else {
     clearTimeout(pushTimer);
+    closeDayEditor(true);
     stopChatListener();
     stopDmListener();
     stopUnreadWatcher();
@@ -1900,6 +1911,7 @@ function setEmailOverlay(notice){
    listener on their doc refreshes the view live. */
 function cloneState(d){ return JSON.parse(JSON.stringify(d)); }
 function stopAllWatchers(){
+  closeDayEditor(true);
   stopChatListener(); stopDmListener();
   stopUnreadWatcher(); stopRequestWatcher(); stopDmUnreadWatcher(); stopSyncWatcher();
 }
@@ -2770,6 +2782,7 @@ function maybeAutoTour(){
   if(currentTab!=='home') switchTab('home');
   startTour();
 }
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && ED) closeDayEditor(); });
 function switchTab(tab){
   const changed = currentTab !== tab;
   currentTab = tab;
@@ -3151,6 +3164,7 @@ function render(){
   if(S.mobilityClaimed===undefined) S.mobilityClaimed = false;
   if(S.questOnlyStreak===undefined) S.questOnlyStreak = 0;
   if(!S.avatarItems) S.avatarItems = [];
+  if(!S.sports) S.sports = [];
   // Older boxes could hand out an item already owned; keep one copy of each.
   if(!viewOnly && new Set(S.avatarItems).size !== S.avatarItems.length){ S.avatarItems = Array.from(new Set(S.avatarItems)); save(); }
   if(!S.equipped) S.equipped = {};
@@ -3224,9 +3238,10 @@ function render(){
     const pendAdv = S.pendingAdv||0; S.pendingAdv = 0;
     const gap = daysBetween(S.day, today());
     const fullySkippedDays = Math.max(0, gap - 1);
-    const dayActive = S.gateDoneToday || S.dailyClaimed;
+    const sportDay = sportDoneToday();
+    const dayActive = S.gateDoneToday || S.dailyClaimed || sportDay;
     const gateCleared = S.gateDoneToday;
-    const questOnly = dayActive && !gateCleared;
+    const questOnly = dayActive && !gateCleared && !sportDay;
 
     if(gateCleared){
       const rollRoutine = activeRoutine();
@@ -3250,7 +3265,7 @@ function render(){
     S.penaltyToday = false;
     const gapBreak = (!dayActive && S.streak>0) || (fullySkippedDays>0 && S.streak>0);
     let brokeStreak = gapBreak;
-    if(gateCleared){ S.questOnlyStreak = 0; }
+    if(gateCleared || sportDay){ S.questOnlyStreak = 0; }
     if(questOnly){
       if((S.questOnlyStreak||0) >= 3 && S.streak>0) brokeStreak = true;
       S.questOnlyStreak = (S.questOnlyStreak||0) + 1;
@@ -3351,7 +3366,7 @@ function render(){
   // Warn BEFORE the streak actually breaks: if the last 3 days were saved by the Daily Quest
   // alone, today the real Gate is mandatory again - give a heads-up instead of only finding
   // out after the streak is already gone at tomorrow's rollover.
-  const questOnlyRisk = (S.questOnlyStreak||0)>=3 && S.streak>0 && !S.gateDoneToday && gateId!=='rest';
+  const questOnlyRisk = (S.questOnlyStreak||0)>=3 && S.streak>0 && !S.gateDoneToday && !sportDoneToday() && gateId!=='rest';
   let gateWarningShownThisRender = false;
   if(questOnlyRisk && !viewOnly && S.gateWarningNotifiedDay!==S.day){
     S.gateWarningNotifiedDay = S.day;
@@ -3387,7 +3402,7 @@ function render(){
   const mysteryTask = MYSTERY_QUESTS[S.mysteryCycle.order[S.mysteryCycle.pos]];
   const mobilityRoutine = FLEXIBILITY_TIERS[S.flexCycle.tier][S.flexCycle.order[S.flexCycle.pos]];
   const toeTouch = TOE_TOUCH_TIERS[gateTierIndex(info.lvl)];
-  const monsterThreat = (S.questOnlyStreak||0) >= 3 && !S.gateDoneToday;
+  const monsterThreat = (S.questOnlyStreak||0) >= 3 && !S.gateDoneToday && !sportDoneToday();
   // Each task claims independently for half the reward, but the two halves are tracked against one
   // frozen-per-day shape/total (S.dailyQuest*) so claim order never matters - whichever is claimed
   // second tops up to the exact full amount instead of a second independently-rounded half, so
@@ -3444,7 +3459,7 @@ function render(){
         ${statBox('Endurance',S.stats.end,'end')}
         ${statBox('Agility',S.stats.agi,'agi')}
       </div>
-      ${S.penaltyToday?`<div class="penalty" style="margin-top:10px">⚠ WEAKENED - streak broken. Half XP and doubled grip reps until tomorrow. Forgot to log a day? Add it under Progress &gt; Log a past workout and this lifts by itself.</div>`:''}
+      ${S.penaltyToday?`<div class="penalty" style="margin-top:10px">⚠ WEAKENED - streak broken. Half XP and doubled grip reps until tomorrow. Forgot to log a day? Add it under Progress &gt; Log or edit a past day and this lifts by itself.</div>`:''}
     </section>
 
     <section class="win" data-tour="weight">
@@ -3581,8 +3596,8 @@ function render(){
         </button>
       </div>
       ${isGripGate
-        ? ((S.dailyClaimed || S.gateDoneToday)
-            ? `<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ Streak secured by ${S.dailyClaimed ? 'the Grip Gate' : "today's Gate"}</div>`
+        ? ((S.dailyClaimed || S.gateDoneToday || sportDoneToday())
+            ? `<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ Streak secured by ${S.dailyClaimed ? 'the Grip Gate' : S.gateDoneToday ? "today's Gate" : 'your sport'}</div>`
             : `<div class="penalty">⚠ Penalty zone active - claim the Grip Gate (full or half) to keep your streak</div>`)
         : (!(S.dailyDone.grip&&S.dailyDone.mystery)
             ? `<div class="penalty">⚠ Penalty zone active - complete the daily quest</div>`
@@ -3608,6 +3623,8 @@ function render(){
         ${S.mobilityClaimed?'Reward claimed ✓':(S.penaltyToday?'Claim +10 XP (weakened)':'Claim +20 XP')}
       </button>
     </section>
+
+    ${sportsHomeHtml()}
     ` : ''}
 
     ${currentTab==='routine' ? `
@@ -3675,44 +3692,16 @@ function render(){
       <div class="stats">
         <div class="stat"><span class="k">Days Trained</span><span class="stat-val">${trainedDays}</span></div>
         <div class="stat"><span class="k">Current Streak</span><span class="stat-val">${S.streak}</span></div>
-        <div class="stat" style="grid-column:1/-1"><span class="k">Best Streak</span><span class="stat-val">${Math.max(computeAllTimeBestStreak(), S.streak||0)}</span></div>
+        <div class="stat"><span class="k">Best Streak</span><span class="stat-val">${Math.max(computeAllTimeBestStreak(), S.streak||0)}</span></div>
+        <div class="stat"><span class="k">Other Sports</span><span class="stat-val">${sportCounts().sessions}</span></div>
       </div>
+      ${sportCounts().sessions ? `<p class="note" style="margin-top:10px">${Object.entries(sportCounts().counts).sort((a,b)=>b[1]-a[1]).map(([n,c])=>esc(n)+' &times;'+c).join(' &middot; ')} (on ${sportCounts().days} day${sportCounts().days===1?'':'s'})</p>` : ''}
       <details class="guide history-details" style="margin-top:14px"${historyOpen?' open':''}>
         <summary>View full history</summary>
         <div class="guide-body">${buildHistory()}</div>
       </details>
-      <details class="guide" style="margin-top:10px">
-        <summary>Log a past workout</summary>
-        <div class="guide-body">
-          <p class="note" style="margin-bottom:10px">Adds an entry to your history log. Check whichever of these you actually did that day - XP is only awarded for what's checked. Re-logging a date you've already logged corrects whichever boxes you check this time (e.g. fixing a Gate from full to half) - anything you leave unchecked stays exactly as it was. Everything is recalculated automatically as if you had logged that day on time: streak, XP, streak-break penalties and the Weakened day that followed them, mystery boxes, and your Gate rotation. Gate or Daily Quest count toward the streak; Flexibility alone doesn't, same as live.</p>
-          <label for="pastDate">Date</label>
-          <input id="pastDate" type="date" max="${today()}">
-          <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;text-transform:none;letter-spacing:normal;color:var(--ink);font-size:13px;font-weight:400">
-            <input type="checkbox" id="pastGateDone" style="width:auto;margin:0">
-            Gate cleared (+100 XP, up to 4 stat points)
-          </label>
-          <label style="display:flex;align-items:center;gap:8px;margin:6px 0 6px 26px;cursor:pointer;text-transform:none;letter-spacing:normal;color:var(--muted);font-size:12px;font-weight:400">
-            <input type="checkbox" id="pastGateHalf" style="width:auto;margin:0" onchange="if(this.checked) document.getElementById('pastGateDone').checked=true;">
-            Only got through about half of it (half the XP/stats instead)
-          </label>
-          <select id="pastGate">
-            ${ar
-              ? (ar.days||[]).map(d=>`<option value="custom:${d.id}">${esc(d.name)}</option>`).join('')
-              : `<option value="push">Push</option><option value="pull">Pull</option><option value="legs">Legs</option>`}
-          </select>
-          <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;text-transform:none;letter-spacing:normal;color:var(--ink);font-size:13px;font-weight:400">
-            <input type="checkbox" id="pastDailyDone" style="width:auto;margin:0">
-            Daily Quest done (+30 XP, up to 4 stat points)
-          </label>
-          <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;text-transform:none;letter-spacing:normal;color:var(--ink);font-size:13px;font-weight:400">
-            <input type="checkbox" id="pastFlexDone" style="width:auto;margin:0">
-            Flexibility done (+20 XP)
-          </label>
-          <label for="pastWeight">Weight logged that day (optional, kg) - adds +10 XP</label>
-          <input id="pastWeight" type="number" inputmode="decimal" step="0.1" placeholder="Leave blank to skip">
-          <button class="btn ghost sm" style="margin-top:12px" onclick="logPastWorkout()">Add to history</button>
-        </div>
-      </details>
+      <button class="btn ghost" style="margin-top:10px" onclick="openDayEditor()" ${viewOnly?'disabled':''}>Log or edit a past day</button>
+      <p class="note" style="margin-top:8px">Pick any day before today and tick exactly what you did. XP, streak, penalties and boxes recalculate by themselves.</p>
     </section>
 
     <section class="win">
@@ -3728,8 +3717,10 @@ function render(){
           <p><b>Daily Quest</b> (+30 XP total): the grip-strengthener task and the mystery task each claim separately for +15 XP - check one off, then claim its reward right away instead of waiting on the other. The 4 stat points (split the same weighted way the Gate does) are shared across both claims too, so doing just one today still moves your stats, not only your XP. Once per day, per task.</p>
           <p><b>Flexibility</b> (+20 XP): complete today's stretch routine, drawn from a curated pool of real static stretches (no mobility drills, no yoga flows). Each rank targets the specific joints and muscles the Gate skills at that rank actually need - pike/hamstring flexibility for pike push-ups, shoulder flexion for wall handstand push-ups, hip flexor and hamstring compression for L-sit, ankle dorsiflexion for pistol squats, and so on - with deeper holds and PNF technique at higher tiers. Pure XP, no stat attached, available every day including Rest days - and doesn't count toward your streak.</p>
           <p><b>Log your weight</b> (+10 XP): only awarded if it moved the right direction for your goal (up if bulking, down if cutting) - it always logs either way, but XP only comes with real progress.</p>
-          <p><b>Streak:</b> clearing the Gate, claiming the Daily Quest, or confirming a Rest day all keep it alive - you only need one of those per day.</p>
-          <p><b>Quest-only grace period.</b> Leaning on the Daily Quest alone (instead of the Gate) only carries the streak for 3 days in a row - on the 4th, the Gate becomes mandatory again and the Daily Quest alone will no longer save it. You'll get a full-screen "Streak At Risk" warning (and a browser notification, if enabled) on that critical day, before the streak actually breaks - not just after. Clearing the Gate (or confirming Rest) any time resets this clock. This is unrelated to Trial Gates above.</p>
+          <p><b>Other Sports</b> (+100 XP, once a day): played basketball or anything else? Type it once under Other Sports on Home and it stays on your list to tick next time. It keeps the streak like a Gate, with no 3-day limit. It does not move your Push/Pull/Legs rotation and gives no stat points. Progress shows how many times you've done each one.</p>
+          <p><b>Past days:</b> Progress &gt; Log or edit a past day opens that day laid out like Home, so you can tick exact sets, quests, sports and weight. Everything recalculates as if it had been logged on time.</p>
+          <p><b>Streak:</b> clearing the Gate, claiming the Daily Quest, playing another sport, or confirming a Rest day all keep it alive - you only need one of those per day.</p>
+          <p><b>Quest-only grace period.</b> Leaning on the Daily Quest alone (instead of the Gate) only carries the streak for 3 days in a row - on the 4th, the Gate becomes mandatory again and the Daily Quest alone will no longer save it. You'll get a full-screen "Streak At Risk" warning (and a browser notification, if enabled) on that critical day, before the streak actually breaks - not just after. Clearing the Gate, playing another sport, or confirming Rest any time resets this clock. This is unrelated to Trial Gates above.</p>
           <p><b>Breaking your streak has real consequences</b> - and simply not opening the app doesn't protect it; the moment you do open it again, however many days passed, the break is detected and applied. Everything below happens together, all at once:</p>
           <p>&bull; <b>XP loss</b> - 20% of the XP needed to clear your current level (e.g. level 8 needs 285 XP to clear, so breaking there costs 57 XP). It can drop you a level, but never below the XP floor of your current rank.</p>
           <p>&bull; <b>Weakened</b> - every XP reward is halved for the rest of that day.</p>
@@ -4465,6 +4456,7 @@ function completeGate(){
   } else if(gateId==='custom'){ gained[g.gain]=1; S.stats[g.gain]=(S.stats[g.gain]||0)+1; }
   else { distributeStats(S.day+'_gate', gained); }
   S._upStats=gained;
+  const gateGains = wasHalf ? Object.assign({}, S.gateHalfFullShape) : Object.assign({}, gained);
   const baseXp = trial ? 120 : 100;
   const fullXp = weakened ? Math.round(baseXp/2) : baseXp;
   const xpGain = wasHalf ? Math.max(0, fullXp-(S.gateHalfXpGiven||0)) : fullXp;
@@ -4478,7 +4470,7 @@ function completeGate(){
   // otherwise keep the old half:true and log the finished day as "half-cleared".
   S.history[S.day] = Object.assign({}, S.history[S.day], (gateId==='custom')
     ? {gate:'custom', xp:fullXp, trial:trial, customName:g.name, customIcon:g.icon, customColor:g.color, half:false}
-    : {gate:gateId, xp:fullXp, trial:trial, half:false});
+    : {gate:gateId, xp:fullXp, trial:trial, half:false}, {gateStatGains:gateGains});
   save();
   const after=levelFromXp(S.xp).lvl;
   render();
@@ -4535,7 +4527,7 @@ function completeGateHalf(){
   S.gateHalfGivenShape = givenShape;
   S.history[S.day] = Object.assign({}, S.history[S.day], (gateId==='custom')
     ? {gate:'custom', xp:halfXp, trial:trial, customName:g.name, customIcon:g.icon, customColor:g.color, half:true}
-    : {gate:gateId, xp:halfXp, trial:trial, half:true});
+    : {gate:gateId, xp:halfXp, trial:trial, half:true}, {gateStatGains:Object.assign({}, givenShape)});
   save();
   const after=levelFromXp(S.xp).lvl;
   render();
@@ -4609,178 +4601,750 @@ function buildHistory(){
             parts.push(`${dayLabel} ${h.half?'half-cleared':'cleared'} (+${h.xp||0} XP)`);
           }
           if(h.dailyDone) parts.push('Daily Quest');
+          if(daySports(h).length) parts.push(esc(daySports(h).join(', ')));
           line = parts.length ? parts.join(' + ') : (h.partial ? 'Partial session, Gate not cleared' : 'Logged');
         } else {
           const parts = [];
           if(h.gate==='custom') parts.push(esc(h.customName||'Custom Day')+(h.gateHalf?' half-cleared':' cleared'));
           else if(h.gate) parts.push((GATES[h.gate] ? GATES[h.gate].name : esc(h.gate))+(h.gateHalf?' half-cleared':' cleared'));
+          if(h.gate==='rest') parts[parts.length-1] = 'Rest day confirmed';
           if(h.dailyDone) parts.push('Daily Quest');
+          if(daySports(h).length) parts.push(esc(daySports(h).join(', ')));
           if(h.flexDone) parts.push('Flexibility');
           line = (parts.length ? parts.join(' + ') : 'Logged') + ' (logged manually';
           line += h.xp ? `, +${h.xp} XP total)` : ')';
         }
         if(w!=null) line+=` &middot; Weight ${fmt(w)} kg`;
+        const edit = (!viewOnly && d < S.day) ? ` <button type="button" onclick="openDayEditor(${jsq(d)})" style="background:none;border:1px solid var(--line);color:var(--cyan-soft);font-size:11px;padding:1px 7px;border-radius:2px;cursor:pointer;margin-left:4px">Edit</button>` : '';
         const del = (!viewOnly && historyEntryDeletable(d)) ? ` <button type="button" onclick="deleteHistoryEntry(${jsq(d)})" style="background:none;border:1px solid rgba(255,107,107,.45);color:#ff8080;font-size:11px;padding:1px 7px;border-radius:2px;cursor:pointer;margin-left:4px">Delete</button>` : '';
-        return `<p style="margin:0 0 8px;font-size:13px"><b style="color:var(--cyan-soft)">${d}</b> - ${line}${del}</p>` + exerciseLogHtml(d);
+        return `<p style="margin:0 0 8px;font-size:13px"><b style="color:var(--cyan-soft)">${d}</b> - ${line}${edit}${del}</p>` + exerciseLogHtml(d);
       }).join('');
   }
 }
-// Only manually logged entries are deletable: they record exactly what they awarded (xp,
-// gateStatGains, dailyStatGains), so deleting can undo it precisely. Live-played days don't
-// store their stat points. Today's entry is off-limits once anything was done live today, since
-// that also lives in today's flags (gateDoneToday etc.), not just in the history entry.
-function historyEntryDeletable(d){
-  const h = S.history && S.history[d];
-  if(!h || !h.manual) return false;
-  if(d===today() && (S.gateDoneToday || S.dailyClaimed || S.gripClaimed || S.gripHalfToday || S.mysteryClaimed)) return false;
-  return true;
+/* ---------- Other sports: free-text sports the user adds once and re-ticks later. S.sports is the
+   remembered list, S.history[day].sports what was done that day. A sport keeps the streak exactly
+   like a Gate (no 3-day limit, resets the quest-only counter), never moves the rotation, and pays
+   SPORT_XP once per day however many are ticked. ---------- */
+const SPORT_XP = 100, SPORT_NAME_MAX = 30;
+function daySports(h){ return (h && h.sports && h.sports.length) ? h.sports : []; }
+function sportDoneToday(){ return !!(S && daySports(S.history && S.history[S.day]).length); }
+function normalizeSport(raw){
+  const n = String(raw||'').replace(/\s+/g,' ').trim().slice(0, SPORT_NAME_MAX);
+  if(!n) return '';
+  const known = (S.sports||[]).find(x=>x.toLowerCase()===n.toLowerCase());
+  return known || (n.charAt(0).toUpperCase()+n.slice(1));
 }
-function deleteHistoryEntry(d){
-  if(viewOnly || !historyEntryDeletable(d)) return;
-  const h = S.history[d];
-  const w = S.weightLog ? S.weightLog[d] : null;
-  if(!confirm('Delete the log entry for '+d+(w!=null?' (including the '+fmt(w)+' kg weigh-in)':'')+'?\n\nEverything is recalculated as if that day had never been logged: its XP and stats, your streak, any streak-break penalty that day was covering, and your rotation. You can log the day again afterwards.')) return;
-  const statLoss = {};
-  [h.gateStatGains, h.dailyStatGains].forEach(g=>{
-    if(g) Object.keys(g).forEach(k=>{ statLoss[k] = (statLoss[k]||0) + g[k]; });
+function rememberSport(n){ if(!S.sports) S.sports = []; if(!S.sports.includes(n)) S.sports.push(n); }
+function sportCounts(){
+  const counts = {}; let days = 0;
+  Object.keys(S.history||{}).forEach(d=>{
+    const l = daySports(S.history[d]);
+    if(l.length) days++;
+    l.forEach(n=>{ counts[n] = (counts[n]||0) + 1; });
   });
-  const wasGate = !!h.gate;
-  const beforeLvl = levelFromXp(S.xp).lvl, xpBefore = S.xp;
-  const rf = reflowTimeline(()=>{
-    Object.keys(statLoss).forEach(k=>{ S.stats[k] = Math.max(0, (S.stats[k]||0) - statLoss[k]); });
-    delete S.history[d];
-    if(w!=null) delete S.weightLog[d];
-    if(S.led) delete S.led[d];
-  });
-  if(wasGate) noteBackfilledGate(-1);
-  save();
-  render();
-  const afterLvl = levelFromXp(S.xp).lvl;
-  const sm = reflowSummary(rf, xpBefore);
-  toast('Entry deleted', d+' removed ('+(sm.net>=0?'+':'')+sm.net+' XP net). '+sm.text+(afterLvl<beforeLvl?' Back to level '+afterLvl+'.':''));
+  return {counts, days, sessions:Object.values(counts).reduce((a,b)=>a+b,0)};
 }
-function logPastWorkout(){
+function sportRowsHtml(selected, toggleFn){
+  const sc = sportCounts().counts;
+  const names = (S.sports||[]).slice();
+  selected.forEach(n=>{ if(!names.includes(n)) names.push(n); });
+  if(!names.length) return '<p class="note">No sports saved yet - type one below.</p>';
+  return `<div class="daily">${names.map(n=>{
+    const on = selected.includes(n);
+    return `<div class="dq ${on?'done':''}" onclick="${toggleFn}(${jsq(n)})">
+      <span class="chk" style="${on?'background:rgba(77,163,255,.18);color:var(--cyan);box-shadow:0 0 12px rgba(77,163,255,.5)':''}">${on?'✓':''}</span>
+      <span class="t">${esc(n)}<small>${sc[n]?sc[n]+' time'+(sc[n]===1?'':'s')+' so far':'Not logged yet'}</small></span>
+    </div>`;
+  }).join('')}</div>`;
+}
+function sportAddHtml(inputId, addFn){
+  return `<div class="inline-w" style="margin-top:12px">
+    <input id="${inputId}" maxlength="${SPORT_NAME_MAX}" placeholder="New sport, e.g. Basketball" aria-label="New sport name" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();${addFn}();}" ${viewOnly?'disabled':''}>
+    <button class="btn ghost sm" onclick="${addFn}()" ${viewOnly?'disabled':''}>Add</button>
+  </div>`;
+}
+function sportsHomeHtml(){
+  const done = daySports(S.history[S.day]);
+  const total = sportCounts();
+  const xp = S.penaltyToday ? Math.round(SPORT_XP/2) : SPORT_XP;
+  return `<section class="win" data-tour="sports">
+      <div class="eyebrow">Other Sports</div>
+      ${sportRowsHtml(done, 'toggleSportToday')}
+      ${sportAddHtml('sportNew', 'addSportToday')}
+      ${done.length
+        ? `<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ Streak secured by ${esc(done.join(', '))}</div>`
+        : `<p class="note" style="margin-top:10px">Tick what you played today. Keeps the streak like a Gate, +${xp} XP once a day.</p>`}
+      <p class="note" style="margin-top:8px">${total.sessions} session${total.sessions===1?'':'s'} on ${total.days} day${total.days===1?'':'s'} in total.</p>
+      ${(S.sports||[]).length ? `<details class="guide" id="sportManage" style="margin-top:8px">
+        <summary>Edit saved sports</summary>
+        <div class="guide-body">
+          <p class="note" style="margin-bottom:8px">Removing a sport only takes it off this list. Days already logged keep it.</p>
+          ${S.sports.map(n=>`<div class="hist-row" style="cursor:default"><span class="hr-n">${esc(n)}</span><button class="btn ghost sm" style="margin:0;padding:6px 10px" onclick="forgetSport(${jsq(n)})">Remove</button></div>`).join('')}
+        </div>
+      </details>` : ''}
+    </section>`;
+}
+function addSportToday(){
   if(viewOnly) return;
-  const d = document.getElementById('pastDate').value;
-  if(!d){ toast('Missing date','Pick a date first.'); return; }
-  if(d > today()){ toast('Invalid date','Cannot log a future date.'); return; }
-
-  // Checking "half" alone is enough to log the Gate as half-cleared, even if the parent "Gate
-  // cleared" checkbox visually lags behind for any reason - the half checkbox's onchange handler
-  // ticks it too, but this is the actual source of truth so the two can never disagree.
-  const gateDone = document.getElementById('pastGateDone').checked || document.getElementById('pastGateHalf').checked;
-  const gSel = document.getElementById('pastGate').value;
-  const dailyDone = document.getElementById('pastDailyDone').checked;
-  const flexDone = document.getElementById('pastFlexDone').checked;
-  const wRaw = document.getElementById('pastWeight').value;
-  const w = parseFloat(wRaw);
-  const weightOk = !isNaN(w) && w>=30 && w<=250;
-
-  if(!gateDone && !dailyDone && !flexDone && !weightOk){
-    toast('Nothing to log','Check at least one box above or enter a valid weight.');
+  const inp = document.getElementById('sportNew');
+  const n = normalizeSport(inp && inp.value);
+  if(!n){ toast('Name it','Type the sport first.'); return; }
+  rememberSport(n);
+  if(daySports(S.history[S.day]).includes(n)){ save(); render(); return; }
+  toggleSportToday(n);
+}
+function forgetSport(n){
+  if(viewOnly) return;
+  S.sports = (S.sports||[]).filter(x=>x!==n);
+  save(); render();
+}
+function toggleSportToday(n){
+  if(viewOnly) return;
+  const cur = daySports(S.history[S.day]);
+  const xpBefore = S.xp, beforeLvl = levelFromXp(S.xp).lvl;
+  if(cur.includes(n)){
+    const left = cur.filter(x=>x!==n);
+    if(left.length){
+      S.history[S.day].sports = left;
+      save(); render();
+      return;
+    }
+    // Last sport of the day unticked: replay the log so XP, streak and boxes go back exactly.
+    const rf = reflowTimeline(()=>{
+      const h = S.history[S.day];
+      delete h.sports;
+      if(!Object.keys(h).length) delete S.history[S.day];
+    });
+    const h = S.history[S.day];
+    if(!(h && (h.gate || h.dailyDone))) S.lastActive = rf.newSim.lastActive;
+    S._newBoxItem = null;
+    save(); render();
+    toast('Sport removed', n+' unticked ('+(S.xp-xpBefore)+' XP). '+reflowSummary(rf, xpBefore).text);
     return;
   }
-
-  const existing = S.history[d];
-  if(existing && !confirm('This date already has an entry. Checked boxes below will correct that part of the day (its old XP/stats removed, the new amount applied) - anything left unchecked stays exactly as it was. Continue?')) return;
-
-  // Resolve the Gate before anything changes, so a bad pick leaves the account untouched.
-  let gateMeta = null;
-  if(gateDone){
-    const half = document.getElementById('pastGateHalf').checked;
-    if(gSel.indexOf('custom:')===0){
-      const dayId = gSel.slice(7);
-      const routine = activeRoutine();
-      const day = routine ? (routine.days||[]).find(x=>x.id===dayId) : null;
-      if(!day){ toast('Pick a day','Select which custom day you did - your active routine may have changed.'); return; }
-      gateMeta = {half, custom:day, name:day.name, statKey:day.stat};
-    } else {
-      gateMeta = {half, id:gSel, name:GATES[gSel].name, statKey:null};
-    }
+  rememberSport(n);
+  if(cur.length){
+    S.history[S.day].sports = cur.concat(n);
+    save(); render();
+    toast('Added', n+" added to today. Sport XP is paid once a day.");
+    return;
   }
+  const weakened = !!S.penaltyToday;
+  const xpGain = weakened ? Math.round(SPORT_XP/2) : SPORT_XP;
+  S.xp += xpGain;
+  bumpStreak();
+  S.history[S.day] = Object.assign({}, S.history[S.day], {sports:[n]});
+  save();
+  const after = levelFromXp(S.xp).lvl;
+  render();
+  const penaltyXp=S._lastPenaltyXp; S._lastPenaltyXp=null;
+  const penaltyStat=S._lastPenaltyStat; S._lastPenaltyStat=null;
+  if(after>beforeLvl) showLevelUp(after,{});
+  else toast('Sport logged','+'+xpGain+' XP'+(weakened?' (weakened, halved)':'')+' - '+n+'.');
+  revealNewBox(after>beforeLvl);
+  if(penaltyXp || penaltyStat){
+    setTimeout(()=>{ toast('Streak broken', buildPenaltyMsg(penaltyXp, penaltyStat)); }, after>beforeLvl?400:3000);
+  }
+}
 
-  const weightAlreadyLogged = S.weightLog[d]!=null;
-  const wasGateDay = !!(existing && existing.gate);
-  const beforeLvl = levelFromXp(S.xp).lvl, xpBefore = S.xp;
-  const gains = {};
-  const addedLabels = [];
-  const entry = Object.assign({manual:true}, existing);
-
-  // Stats and the entry itself change here. XP, streak, penalties, weakened days, boxes and the
-  // rotation are NOT touched by hand any more: reflowTimeline() replays the whole log before and
-  // after this edit and applies the difference, so the day counts exactly as if logged on time.
-  const rf = reflowTimeline(()=>{
-    if(gateDone){
-      const { half } = gateMeta;
-      if(gateMeta.custom){
-        const day = gateMeta.custom;
-        entry.gate = 'custom'; entry.customName = day.name; entry.customIcon = day.icon; entry.customColor = day.color;
-      } else {
-        entry.gate = gateMeta.id;
-        delete entry.customName; delete entry.customIcon; delete entry.customColor;
-      }
-      // Reverse what this Gate previously gave in stats BEFORE computing the new shape - the
-      // "weighted toward lowest stat" split depends on the current S.stats.
-      const oldGateStats = (existing && existing.gateStatGains) || {};
-      Object.keys(oldGateStats).forEach(k=>{ S.stats[k] = (S.stats[k]||0) - oldGateStats[k]; });
-      const shape = gateMeta.statKey ? {[gateMeta.statKey]:1} : statSplitShape(d+'_gate');
-      const newShape = {};
-      Object.keys(shape).forEach(k=>{ const amt = half ? Math.round(shape[k]*0.5) : shape[k]; if(amt>0) newShape[k]=amt; });
-      Object.keys(newShape).forEach(k=>{ S.stats[k] = (S.stats[k]||0) + newShape[k]; gains[k] = (gains[k]||0) + newShape[k]; });
-      entry.gateStatGains = newShape;
-      entry.gateHalf = half;
-      entry.gateAwarded = true;
-      addedLabels.push(gateMeta.name+(half?' half-cleared':' cleared'));
-    }
-    if(dailyDone){
-      const oldDailyStats = (existing && existing.dailyStatGains) || {};
-      Object.keys(oldDailyStats).forEach(k=>{ S.stats[k] = (S.stats[k]||0) - oldDailyStats[k]; });
-      const shape = statSplitShape(d+'_daily');
-      Object.keys(shape).forEach(k=>{ S.stats[k] = (S.stats[k]||0) + shape[k]; gains[k] = (gains[k]||0) + shape[k]; });
-      entry.dailyStatGains = shape;
-      entry.dailyDone = true;
-      entry.dailyAwarded = true;
-      addedLabels.push('Daily Quest');
-    }
-    if(flexDone){
-      entry.flexDone = true;
-      entry.flexAwarded = true;
-      addedLabels.push('Flexibility');
-    }
-    if(weightOk){
-      S.weightLog[d] = w;
-      if(!weightAlreadyLogged) addedLabels.push('weight');
-    }
-    S.history[d] = entry;
-    const old = (S.led && S.led[d] && S.led[d].w!==undefined) ? S.led[d] : (existing && existing.manual ? {f:(existing.flexDone||existing.flexAwarded)?1:0, p:0} : {});
-    ledPatch(d, {
-      w: old.w ? 1 : 0,
-      f: (flexDone || old.f) ? 1 : 0,
-      p: ((weightOk && !weightAlreadyLogged) || old.p) ? 1 : 0
+/* ---------- Day editor: a past day shown with the same blocks as Home, so it can be logged or
+   corrected set by set. The editor holds the WHOLE day (unticking removes). Saving compares it with
+   what is stored and only rewrites what changed. XP, streak, penalties, weakened days and boxes come
+   from reflowTimeline(); an unchanged save changes nothing. Today is edited on Home. ---------- */
+let ED = null;
+const GROUP_NAMES = {push:'Push', pull:'Pull', legs:'Legs', abs:'Abs', muscleup:'Muscle-up', custom:'Custom day', grip:'Grip Gate'};
+function edGroupOf(key){ return key && key.indexOf('custom')===0 ? 'custom' : key; }
+function edCustomDayFor(key){
+  if(!key || key.indexOf('custom:')!==0) return null;
+  const id = key.slice(7);
+  for(const r of (S.customRoutines||[])){ const d = (r.days||[]).find(x=>x.id===id); if(d) return d; }
+  return null;
+}
+function edCustomKeyByName(name){
+  const act = activeRoutine();
+  const routines = (act ? [act] : []).concat(S.customRoutines||[]);
+  for(const r of routines){ const d = (r.days||[]).find(x=>x.name===name); if(d) return 'custom:'+d.id; }
+  return null;
+}
+function edGateKey(h){
+  if(!h || !h.gate) return null;
+  if(h.gate!=='custom') return h.gate;
+  return edCustomKeyByName(h.customName) || 'custom-old';
+}
+// What the day currently says, in the editor's own terms. Also the baseline a save is compared with.
+function edStored(d){
+  const h = (S.history && S.history[d]) || null;
+  const l = (S.led && S.led[d]) || {};
+  const key = edGateKey(h);
+  const status = !key ? 'none' : key==='rest' ? 'rest' : ((h.half || h.gateHalf) ? 'half' : 'full');
+  let dg, dm;
+  if(l.dg!==undefined || l.dm!==undefined){ dg = l.dg||0; dm = l.dm||0; }
+  else { dg = (h && h.dailyDone) ? 1 : 0; dm = dg; }
+  const w = (S.weightLog && S.weightLog[d]!=null) ? String(S.weightLog[d]) : '';
+  return {key, status, dg, dm, flex:!!(l.f || (h && (h.flexDone || h.flexAwarded))), weight:w, sports:daySports(h).slice()};
+}
+function edLogRows(d, group){
+  const e = S.exerciseLog && S.exerciseLog[d];
+  return e && e.x ? e.x.filter(x=>x.g===group) : [];
+}
+// Which exercise list was on screen that day: current rank without equipment toggles, unless the
+// logged names match another rank or the dumbbell / wanderer variant better.
+function edDetectVariant(d, key){
+  const cur = gateTierIndex(levelFromXp(S.xp).lvl);
+  const out = {tier:cur, alt:false};
+  const g = GATES[key];
+  if(!g || !g.tiers) return out;
+  const names = new Set(edLogRows(d, key).map(x=>x.n));
+  if(!names.size) return out;
+  const alt = (key==='pull'||key==='push') ? g.dumbbellTiers : g.wandererTiers;
+  let best = -1e9;
+  [false,true].forEach(a=>{
+    const tiers = a ? alt : g.tiers;
+    if(!tiers) return;
+    tiers.forEach((list,t)=>{
+      const hit = list.filter(e=>names.has(e.n)).length;
+      const sameSets = list.filter(e=>edLogRows(d,key).some(x=>x.n===e.n && x.t===e.t)).length;
+      const score = hit*100 + sameSets*10 - Math.abs(t-cur);
+      if(score>best){ best = score; out.tier = t; out.alt = a; }
     });
   });
+  return out;
+}
+function edList(key){
+  if(!key || key==='rest') return [];
+  if(key==='grip') return GRIP_GATE_TIERS[ED.gripTier];
+  if(key==='custom-old') return [];
+  if(key.indexOf('custom:')===0){ const d = edCustomDayFor(key); return d ? d.exercises : []; }
+  const g = GATES[key];
+  if(!g || !g.tiers) return [];
+  const useAlt = (key==='pull'||key==='push') ? ED.dumb : ED.wand;
+  const alt = (key==='pull'||key==='push') ? g.dumbbellTiers : g.wandererTiers;
+  const tiers = (useAlt && alt) ? alt : g.tiers;
+  const t = ED.tiers[key]!==undefined ? ED.tiers[key] : gateTierIndex(levelFromXp(S.xp).lvl);
+  return tiers[Math.min(t, tiers.length-1)];
+}
+// Rows to draw: the list for this Gate, plus anything logged that day that is no longer in it.
+function edRows(key){
+  const group = key==='grip' ? 'grip' : edGroupOf(key);
+  const logged = edLogRows(ED.d, group);
+  const ticks = ED.ticks[group] || {};
+  const rows = edList(key).map(e=>{
+    const lr = logged.find(x=>x.n===e.n);
+    return {n:e.n, t:e.t, d:e.d, r:lr ? lr.r : parseSets(e.t)};
+  });
+  Object.keys(ticks).forEach(n=>{
+    if(rows.some(x=>x.n===n) || !(ticks[n]>0)) return;
+    const lr = logged.find(x=>x.n===n);
+    const own = ED.known[group] && ED.known[group][n];
+    rows.push({n, t:(lr&&lr.t)||(own&&own.t)||'', d:'', r:(lr&&lr.r)||(own&&own.r)||ticks[n]});
+  });
+  return rows;
+}
+function edAllTicked(key){
+  const rows = edRows(key), ticks = ED.ticks[edGroupOf(key)] || {};
+  return rows.length>0 && rows.every(x=>(ticks[x.n]||0)>=x.r);
+}
+function edAnyTick(group){ return Object.values(ED.ticks[group]||{}).some(v=>v>0); }
+// none | half | full | rest for the Gate currently selected in the editor.
+function edGateStatus(){
+  const key = ED.key;
+  if(!key) return 'none';
+  if(key==='rest') return ED.rest ? 'rest' : 'none';
+  const o = ED.orig;
+  const group = edGroupOf(key);
+  // Until its sets are touched, a Gate says what is stored: ticks alone never turn into a clear.
+  if(!ED.touched[group]) return key===o.key ? o.status : 'none';
+  if(ED.half && (edAnyTick(group) || !edRows(key).length)) return 'half';
+  return edAllTicked(key) ? 'full' : 'none';
+}
+function edGripValue(){
+  if(!ED.owner) return ED.dg;
+  if(!ED.touched.grip && !ED.gripHalfTouched) return ED.orig.dg;
+  if(ED.gripHalf && edAnyTick('grip')) return .5;
+  const ticks = ED.ticks.grip || {};
+  const rows = edRows('grip');
+  return rows.length && rows.every(x=>(ticks[x.n]||0)>=x.r) ? 1 : 0;
+}
+function edLoad(d){
+  const orig = edStored(d);
+  const lvlTier = gateTierIndex(levelFromXp(S.xp).lvl);
+  const ed = {d, orig, key:orig.key, ticks:{}, known:{}, touched:{}, tiers:{}, half:orig.status==='half', rest:orig.status==='rest',
+    wand:false, dumb:false, owner:isTxetxeAccount(), gripTier:lvlTier, gripHalf:orig.dg===.5, gripHalfTouched:false,
+    dg:orig.dg, dm:orig.dm, flex:orig.flex, weight:orig.weight, sports:orig.sports.slice()};
+  const e = S.exerciseLog && S.exerciseLog[d];
+  (e && e.x || []).forEach(x=>{
+    (ed.ticks[x.g] = ed.ticks[x.g] || {})[x.n] = x.s;
+    (ed.known[x.g] = ed.known[x.g] || {})[x.n] = {t:x.t, r:x.r};
+  });
+  ['push','pull','legs','abs','muscleup'].forEach(k=>{
+    const v = edDetectVariant(d, k);
+    ed.tiers[k] = v.tier;
+    if(v.alt){ if(k==='push'||k==='pull') ed.dumb = true; else ed.wand = true; }
+  });
+  if(!ed.key){
+    // No Gate recorded: open on whatever was partly ticked that day, if anything.
+    const g = Object.keys(ed.ticks).find(x=>x!=='grip' && x!=='custom');
+    if(g) ed.key = g;
+  }
+  const gl = edLogRows(d,'grip');
+  if(gl.length){
+    let best = -1;
+    GRIP_GATE_TIERS.forEach((list,t)=>{
+      const score = list.filter(x=>gl.some(y=>y.n===x.n && y.t===x.t)).length*10 - Math.abs(t-lvlTier);
+      if(score>best){ best = score; ed.gripTier = t; }
+    });
+  }
+  const prevED = ED; ED = ed;
+  // A cleared Gate from before exact sets were recorded shows as fully ticked.
+  if(orig.status==='full' && !edLogRows(d, edGroupOf(orig.key)).length){
+    const t = ed.ticks[edGroupOf(orig.key)] = {};
+    edRows(orig.key).forEach(x=>{ t[x.n] = x.r; });
+  }
+  if(ed.owner && orig.dg===1 && !gl.length){
+    const t = ed.ticks.grip = {};
+    edRows('grip').forEach(x=>{ t[x.n] = x.r; });
+  }
+  ED = prevED;
+  ed.sig = edSig(ed);
+  return ed;
+}
+function edSig(e){ return JSON.stringify([e.key, e.half, e.rest, e.dg, e.dm, e.gripHalf, e.flex, e.weight, e.sports, e.ticks, e.touched]); }
+function openDayEditor(d){
+  if(viewOnly || !S) return;
+  const max = prevDayOf(S.day);
+  if(!d) d = max;
+  if(d >= S.day){ toast('Use Home','Today is logged straight from the Home tab.'); return; }
+  ED = edLoad(d);
+  const el = document.getElementById('dayEditor');
+  el.classList.add('show');
+  document.body.classList.add('editing-day');
+  renderDayEditor();
+  el.scrollTop = 0;
+}
+function closeDayEditor(force){
+  if(!ED) return;
+  if(!force && edSig(ED)!==ED.sig && !confirm('Close without saving the changes to '+ED.d+'?')) return;
+  ED = null;
+  const el = document.getElementById('dayEditor');
+  el.classList.remove('show');
+  el.innerHTML = '';
+  document.body.classList.remove('editing-day');
+}
+function edChangeDate(v){
+  if(!ED || !v || v===ED.d) return;
+  if(v >= S.day){ toast('Invalid date','Pick a day before today. Today is logged from Home.'); renderDayEditor(); return; }
+  if(edSig(ED)!==ED.sig && !confirm('Discard the unsaved changes to '+ED.d+'?')){ renderDayEditor(); return; }
+  ED = edLoad(v);
+  renderDayEditor();
+}
+function edSelectGate(key){
+  if(ED.key===key) return;
+  ED.key = key;
+  ED.half = (key===ED.orig.key && ED.orig.status==='half');
+  ED.rest = (key==='rest');
+  renderDayEditor();
+}
+function edTick(grp, i){
+  const key = grp==='grip' ? 'grip' : ED.key;
+  const group = edGroupOf(key);
+  const row = edRows(key)[i];
+  if(!row) return;
+  (ED.known[group] = ED.known[group] || {})[row.n] = {t:row.t, r:row.r};
+  const t = ED.ticks[group] = ED.ticks[group] || {};
+  const cur = t[row.n]||0;
+  t[row.n] = (cur+1)>row.r ? 0 : cur+1;
+  ED.touched[group] = true;
+  // A half mark stays while sets are being filled in, and turns into a full clear once all are ticked.
+  if(edAllTicked(key)){ if(group==='grip') ED.gripHalf = false; else ED.half = false; }
+  haptic(t[row.n]===row.r ? 25 : 10);
+  renderDayEditor();
+}
+function edFill(grp, on){
+  const key = grp==='grip' ? 'grip' : ED.key;
+  const group = edGroupOf(key);
+  const rows = edRows(key);
+  const t = {};
+  if(on){
+    // Keeps extra rows that were really logged, ticks every row on screen.
+    Object.assign(t, ED.ticks[group]||{});
+    rows.forEach(x=>{ t[x.n] = x.r; (ED.known[group] = ED.known[group]||{})[x.n] = {t:x.t, r:x.r}; });
+  }
+  ED.ticks[group] = t;
+  ED.touched[group] = true;
+  if(group==='grip') ED.gripHalf = false; else ED.half = false;
+  renderDayEditor();
+}
+function edToggleHalf(grp){
+  if(grp==='grip'){
+    const on = edGripValue()!==.5;
+    if(on && !edAnyTick('grip')){ toast('Nothing ticked','Tick at least one set before marking the Grip Gate half-complete.'); return; }
+    ED.gripHalf = on; ED.gripHalfTouched = true; ED.touched.grip = true;
+  } else {
+    const group = edGroupOf(ED.key);
+    const on = edGateStatus()!=='half';
+    if(on && !edAnyTick(group) && edRows(ED.key).length){ toast('Nothing ticked','Tick at least one set before marking the Gate half-complete.'); return; }
+    ED.half = on; ED.touched[group] = true;
+  }
+  renderDayEditor();
+}
+// For a custom day that no longer exists in any routine there is no exercise list to tick.
+function edClearOldCustom(){ ED.key = null; renderDayEditor(); }
+function edToggle(field){
+  if(field==='rest') ED.rest = !ED.rest;
+  else if(field==='flex') ED.flex = !ED.flex;
+  else if(field==='dg') ED.dg = ED.dg ? 0 : 1;
+  else if(field==='dm') ED.dm = ED.dm ? 0 : 1;
+  else if(field==='wand') ED.wand = !ED.wand;
+  else if(field==='dumb') ED.dumb = !ED.dumb;
+  renderDayEditor();
+}
+function edToggleSport(n){
+  ED.sports = ED.sports.includes(n) ? ED.sports.filter(x=>x!==n) : ED.sports.concat(n);
+  renderDayEditor();
+}
+function edAddSport(){
+  const inp = document.getElementById('edSportNew');
+  const n = normalizeSport(inp && inp.value);
+  if(!n){ toast('Name it','Type the sport first.'); return; }
+  rememberSport(n);
+  save();
+  if(!ED.sports.includes(n)) ED.sports = ED.sports.concat(n);
+  renderDayEditor();
+  render();
+}
+function edSummary(){
+  const bits = [];
+  const st = edGateStatus();
+  if(st==='rest') bits.push('Rest day');
+  else if(st!=='none'){
+    const cd = edCustomDayFor(ED.key);
+    const name = cd ? cd.name : ED.key==='custom-old' ? (((S.history[ED.d]||{}).customName)||'Custom day') : (GATES[ED.key] ? GATES[ED.key].name : ED.key);
+    bits.push(name+(st==='half'?' half-cleared':' cleared'));
+  }
+  const dg = edGripValue();
+  const secured = ED.owner ? dg>0 : (dg>=1 && !!ED.dm);
+  if(secured) bits.push(ED.owner ? ('Grip Gate'+(dg===.5?' (half)':'')+(ED.dm?' + mystery task':'')) : 'Daily Quest');
+  else if(dg || ED.dm) bits.push('Half the Daily Quest (does not keep the streak)');
+  if(ED.sports.length) bits.push(ED.sports.join(', '));
+  if(ED.flex) bits.push('Flexibility');
+  if(ED.weight!=='') bits.push('Weight '+ED.weight+' kg');
+  return bits.length ? bits.join(' + ') : 'Nothing - the day counts as not trained';
+}
+function edExListHtml(key, grp){
+  const ticks = ED.ticks[edGroupOf(key)] || {};
+  const rows = edRows(key);
+  return `<ul class="ex">${rows.map((x,i)=>{
+    const cnt = ticks[x.n]||0, done = cnt>=x.r;
+    return `<li class="${done?'done':''}" onclick="edTick(${jsq(grp)},${i})">
+      <span class="chk">${done?'✓':(cnt>0?cnt:'')}</span>
+      <span class="ex-nm">${esc(x.n)}${x.d?`<small>${esc(x.d)}</small>`:''}</span>
+      <span class="ex-tg"><b>${cnt}/${x.r}</b> sets<small>${esc(x.t)}</small></span>
+    </li>`;
+  }).join('')}</ul>`;
+}
+function edCheckRow(on, field, title, sub){
+  return `<div class="dq ${on?'done':''}" onclick="edToggle(${jsq(field)})">
+    <span class="chk" style="${on?'background:rgba(77,163,255,.18);color:var(--cyan);box-shadow:0 0 12px rgba(77,163,255,.5)':''}">${on?'✓':''}</span>
+    <span class="t">${title}${sub?`<small>${sub}</small>`:''}</span>
+  </div>`;
+}
+function edGateChipsHtml(){
+  const chips = [];
+  const ar = activeRoutine();
+  const ok = ED.orig.key;
+  const std = k => {
+    const g = GATES[k];
+    const sub = (k==='pull'||k==='push') ? ((ED.dumb && g.dumbbellSub) ? g.dumbbellSub : g.sub) : ((ED.wand && g.wandererSub) ? g.wandererSub : g.sub);
+    return `<div class="gate" data-color="${g.color}" data-active="${ED.key===k?1:0}" onclick="edSelectGate(${jsq(k)})"><div class="g-ic">${g.icon}</div><div class="g-nm">${g.name}</div><div class="g-sub">${(sub||'').split(' - ')[0]}</div></div>`;
+  };
+  const custom = (d, key, subText) => {
+    const c = DAY_COLORS[d.color] || DAY_COLORS.cyan;
+    return `<div class="gate" onclick="edSelectGate(${jsq(key)})" style="${ED.key===key?`border-color:${c.hex};background:rgba(${c.rgb},0.12);box-shadow:0 0 16px rgba(${c.rgb},0.35)`:''}"><div class="g-ic">${esc(d.icon||'')}</div><div class="g-nm" style="${ED.key===key?`color:${c.hex}`:''}">${esc(d.name||'Custom').toUpperCase()}</div><div class="g-sub">${subText}</div></div>`;
+  };
+  const keys = new Set();
+  if(ar) (ar.days||[]).forEach(d=>{ keys.add('custom:'+d.id); chips.push(custom(d, 'custom:'+d.id, 'CUSTOM')); });
+  else ['push','pull','legs'].concat(S.absDay?['abs']:[]).forEach(k=>{ keys.add(k); chips.push(std(k)); });
+  // The Gate that day may not be part of the current plan any more.
+  [ok, ED.key].forEach(k=>{
+    if(!k || k==='rest' || keys.has(k)) return;
+    keys.add(k);
+    if(k.indexOf('custom:')===0){ const d = edCustomDayFor(k); if(d) chips.push(custom(d, k, 'CUSTOM')); }
+    else if(k==='custom-old'){ const h = S.history[ED.d]||{}; chips.push(custom({name:h.customName, icon:h.customIcon, color:h.customColor}, k, 'OLD DAY')); }
+    else if(GATES[k]) chips.push(std(k));
+  });
+  chips.push(`<div class="gate" data-color="cyan" data-active="${ED.key==='rest'?1:0}" onclick="edSelectGate('rest')"><div class="g-ic">&#128164;</div><div class="g-nm">REST</div><div class="g-sub">Recovery</div></div>`);
+  return `<div class="gates">${chips.join('')}</div>`;
+}
+function renderDayEditor(){
+  if(!ED) return;
+  const el = document.getElementById('dayEditor');
+  const y = el.scrollTop;
+  const opens = Array.from(el.querySelectorAll('details')).map(x=>x.open);
+  const key = ED.key, st = edGateStatus();
+  const ok = (t)=>`<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ ${t}</div>`;
+  let gateBody = '';
+  if(!key) gateBody = '<p class="note" style="text-align:center;padding:10px">Pick the Gate you did that day, or leave it if there was none.</p>';
+  else if(key==='rest') gateBody = `<div style="text-align:center;padding:14px 10px 4px"><div style="color:var(--muted);font-size:14px">Rest day.</div></div>
+    <button class="btn${ED.rest?' ghost':''}" onclick="edToggle('rest')">${ED.rest?'Rest day confirmed ✓ (tap to undo)':'Confirm Rest Day'}</button>`;
+  else if(key==='custom-old') gateBody = `<p class="note">This custom day is no longer in any routine, so its exercise list is gone. It stays logged as it is.</p>
+    <button class="btn ghost sm" onclick="edClearOldCustom()">Remove this Gate from the day</button>`;
+  else {
+    const g = edCustomDayFor(key) || GATES[key] || {};
+    const wu = ((key==='pull'||key==='push') && ED.dumb) ? WARMUPS[key+'Dumbbells'] : WARMUPS[key];
+    gateBody = `<div style="font-family:'Orbitron';font-size:12px;letter-spacing:.1em;color:${gateHeaderColor(g.color)};margin-bottom:10px">${esc(g.icon||'')} GATE - ${esc(g.name||'')}</div>
+      ${wu ? `<details class="guide" style="margin-bottom:10px"><summary>🔥 Warm up first</summary><div class="guide-body">${wu.map(w=>`<p><b>${esc(w.n)}</b> - ${esc(w.t)} <span style="color:var(--muted);font-size:12px">${esc(w.d)}</span></p>`).join('')}</div></details>` : ''}
+      ${edExListHtml(key, 'gate')}
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn ghost sm" style="flex:1" onclick="edFill('gate',true)">Tick all sets</button>
+        <button class="btn ghost sm" style="flex:1" onclick="edFill('gate',false)">Clear all</button>
+      </div>
+      ${st==='full' ? ok('Gate cleared') : st==='half' ? `<div style="font-size:12px;color:var(--gold);letter-spacing:.06em;margin-top:8px">◐ Gate half-cleared</div>` : `<div class="penalty">⚠ Gate not cleared - tick every set, or mark it half-complete. Ticked sets are saved either way.</div>`}
+      <button class="btn ghost" style="margin-top:8px" onclick="edToggleHalf('gate')">${st==='half'?'Undo half-complete':'Mark half-complete'}</button>`;
+  }
+  let gripHtml = '';
+  if(ED.owner){
+    const gv = edGripValue();
+    gripHtml = `<section class="win"><div class="eyebrow">Quest - Grip Gate</div>
+      ${edExListHtml('grip','grip')}
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn ghost sm" style="flex:1" onclick="edFill('grip',true)">Tick all sets</button>
+        <button class="btn ghost sm" style="flex:1" onclick="edFill('grip',false)">Clear all</button>
+      </div>
+      ${gv===1 ? ok('Grip Gate cleared') : gv===.5 ? `<div style="font-size:12px;color:var(--gold);letter-spacing:.06em;margin-top:8px">◐ Grip Gate half-cleared</div>` : `<div class="penalty">⚠ Grip Gate not cleared</div>`}
+      <button class="btn ghost sm" style="margin-top:8px;width:100%" onclick="edToggleHalf('grip')">${gv===.5?'Undo half-complete':'Mark half-complete'}</button>
+    </section>`;
+  }
+  const canToggles = !activeRoutine() || (key && GATES[key] && key!=='rest');
+  el.innerHTML = `<div class="ed-wrap">
+    <div class="ed-head">
+      <div class="eyebrow" style="margin:0;flex:1">Edit day</div>
+      <input type="date" id="edDate" aria-label="Day being edited" value="${ED.d}" max="${prevDayOf(S.day)}" onchange="edChangeDate(this.value)">
+      <button class="btn ghost sm" onclick="closeDayEditor()">Close</button>
+    </div>
+    ${canToggles ? `
+    <div class="wanderer-toggle${ED.wand?' on':''}" onclick="edToggle('wand')"><span class="wt-icon">&#9992;</span><span class="wt-label">Wanderer Mode</span><span class="wt-state">${ED.wand?'ON - Calisthenics (Legs)':'OFF'}</span></div>
+    <div class="wanderer-toggle${ED.dumb?' on':''}" onclick="edToggle('dumb')"><span class="wt-icon">&#127947;</span><span class="wt-label">Dumbbells that day</span><span class="wt-state">${ED.dumb?'ON - Dumbbells (Push + Pull)':'OFF - Calisthenics'}</span></div>` : ''}
+    <section class="win">
+      <div class="eyebrow">Quest - Gate</div>
+      ${edGateChipsHtml()}
+      ${gateBody}
+    </section>
+    ${gripHtml}
+    <section class="win">
+      <div class="eyebrow">Hunter's Daily Quest</div>
+      <div class="daily">
+        ${ED.owner ? '' : edCheckRow(!!ED.dg, 'dg', 'Grip strengthener reps', 'Forearm and grip work')}
+        ${edCheckRow(!!ED.dm, 'dm', "Hunter's mystery task", ED.owner?'Optional bonus':'Both parts are needed to keep the streak')}
+      </div>
+    </section>
+    <section class="win">
+      <div class="eyebrow">Flexibility</div>
+      <div class="daily">${edCheckRow(ED.flex, 'flex', 'Stretching routine done', 'No stat attached')}</div>
+    </section>
+    <section class="win">
+      <div class="eyebrow">Other Sports</div>
+      ${sportRowsHtml(ED.sports, 'edToggleSport')}
+      ${sportAddHtml('edSportNew', 'edAddSport')}
+    </section>
+    <section class="win">
+      <div class="eyebrow">Weight</div>
+      <input id="edWeight" type="number" inputmode="decimal" step="0.1" aria-label="Weight that day in kg" placeholder="Weight that day (kg), optional" value="${esc(ED.weight)}" oninput="ED.weight=this.value.trim();document.getElementById('edSummary').textContent=edSummary()">
+    </section>
+    <div class="ed-foot">
+      <div class="note" style="margin:0">Will be saved as <b id="edSummary" style="color:var(--cyan-soft)">${esc(edSummary())}</b></div>
+      <button class="btn" style="margin-top:8px" onclick="edSave()">Save day</button>
+    </div>
+  </div>`;
+  const ds = el.querySelectorAll('details');
+  if(ds.length===opens.length) ds.forEach((x,i)=>{ x.open = opens[i]; });
+  el.scrollTop = y;
+}
 
-  // The entry records what the day is worth under the timeline that now applies to it.
-  const parts = dayParts(entry, !!(S.led[d] && S.led[d].w), S.led[d]);
-  entry.xp = parts.total;
-  entry.gateXp = parts.gate; entry.dailyXp = parts.daily; entry.flexXp = parts.flex;
-  if(entry.gate && !wasGateDay) noteBackfilledGate(1);
+// Stat points a part of a day is worth when the exact record is missing (days logged live before
+// gains were stored): the same deterministic split the live reward uses.
+function edScaleShape(shape, frac){
+  let pts = Math.round(Object.values(shape).reduce((a,b)=>a+b,0)*frac);
+  const out = {};
+  Object.keys(shape).forEach(k=>{ const take = Math.min(shape[k], pts); if(take>0){ out[k] = take; pts -= take; } });
+  return out;
+}
+function edOldGateGains(d, h){
+  if(!h || !h.gate || h.gate==='rest') return {};
+  if(h.gateStatGains) return h.gateStatGains;
+  let shape;
+  if(h.gate==='custom'){
+    const day = edCustomDayFor(edCustomKeyByName(h.customName));
+    shape = day ? {[day.stat]:1} : {};
+  } else shape = statSplitShape(d+'_gate');
+  return (h.half||h.gateHalf) ? edHalfShape(shape) : shape;
+}
+function edHalfShape(shape){
+  const out = {};
+  Object.keys(shape).forEach(k=>{ const a = Math.round(shape[k]*0.5); if(a>0) out[k] = a; });
+  return out;
+}
+function edSave(){
+  if(viewOnly || !ED) return;
+  const raw = ED.weight;
+  const w = raw==='' ? null : parseFloat(raw);
+  if(w!==null && (isNaN(w) || w<30 || w>250)){ toast('Invalid weight','Enter a weight between 30 and 250 kg, or leave it blank.'); return; }
+  commitDay(ED, w, true);
+}
+// Writes an editor state onto its day. Everything is compared with what is stored right now.
+function commitDay(ed, w, ask){
+  const prevED = ED; ED = ed;
+  const d = ed.d;
+  const orig = edStored(d);
+  const status = edGateStatus();
+  const key = status==='none' ? null : ed.key;
+  const gateChanged = key!==orig.key || status!==orig.status;
+  const dg = edGripValue(), dm = ed.dm ? 1 : 0;
+  const dqChanged = dg!==orig.dg || dm!==orig.dm;
+  const flexChanged = ed.flex!==orig.flex;
+  const oldW = orig.weight==='' ? null : parseFloat(orig.weight);
+  const weightChanged = w!==oldW;
+  const sportsChanged = ed.sports.slice().sort().join('|')!==orig.sports.slice().sort().join('|');
+  // Exercise rows to rewrite: only groups the user touched, plus the old Gate's rows if the day's Gate moved.
+  const groups = {};
+  Object.keys(ed.touched).forEach(g=>{
+    groups[g] = Object.keys(ed.ticks[g]||{}).filter(n=>ed.ticks[g][n]>0).map(n=>{
+      const k = ed.known[g] && ed.known[g][n];
+      return {n, t:(k&&k.t)||'', s:ed.ticks[g][n], r:(k&&k.r)||ed.ticks[g][n], g};
+    });
+  });
+  if(gateChanged && orig.key && orig.key!=='rest'){
+    const og = edGroupOf(orig.key);
+    if(!(key && edGroupOf(key)===og) && !ed.touched[og]) groups[og] = [];
+  }
+  ED = prevED;
+  const logChanged = Object.keys(groups).some(g=>JSON.stringify(groups[g].map(x=>[x.n,x.s]).sort())!==JSON.stringify(edLogRows(d,g).map(x=>[x.n,x.s]).sort()));
+  if(!gateChanged && !dqChanged && !flexChanged && !weightChanged && !sportsChanged && !logChanged){
+    closeDayEditor(true);
+    toast('No changes', d+' stays as it was.');
+    return;
+  }
+  if(ask){
+    const lost = [];
+    if(orig.key && !key) lost.push('the Gate');
+    if(dg<orig.dg || dm<orig.dm) lost.push('Daily Quest progress');
+    if(orig.flex && !ed.flex) lost.push('Flexibility');
+    if(orig.sports.some(n=>!ed.sports.includes(n))) lost.push('a sport');
+    if(oldW!==null && w===null) lost.push('the weigh-in');
+    if(lost.length && !confirm('Saving removes '+lost.join(', ')+' from '+d+'. XP, stats and streak are recalculated. Continue?')) return;
+  }
+
+  const existing = S.history[d] || null;
+  const l0 = (S.led && S.led[d]) || {};
+  const hadGate = !!(existing && existing.gate), oldGateId = existing && existing.gate;
+  const beforeLvl = levelFromXp(S.xp).lvl, xpBefore = S.xp;
+  const gains = {};
+  const bump = (shape, sign)=>{ Object.keys(shape||{}).forEach(k=>{ S.stats[k] = Math.max(0, (S.stats[k]||0) + sign*shape[k]); if(sign>0) gains[k] = (gains[k]||0)+shape[k]; }); };
+  const entry = Object.assign({}, existing);
+
+  const rf = reflowTimeline(()=>{
+    if(gateChanged){
+      const oldGains = edOldGateGains(d, existing);
+      bump(oldGains, -1);
+      const sameGate = key && key===orig.key;
+      ['gateStatGains','gateHalf','gateAwarded','half','gateXp'].forEach(f=>delete entry[f]);
+      if(!sameGate){ ['gate','trial','customName','customIcon','customColor'].forEach(f=>delete entry[f]); }
+      if(key){
+        let statKey = null;
+        if(key.indexOf('custom')===0){
+          const day = edCustomDayFor(key);
+          entry.gate = 'custom';
+          if(day){ entry.customName = day.name; entry.customIcon = day.icon; entry.customColor = day.color; statKey = day.stat; }
+        } else entry.gate = key;
+        if(key!=='rest'){
+          let shape = statKey ? {[statKey]:1} : (key==='custom-old' ? {} : statSplitShape(d+'_gate'));
+          if(status==='half') shape = edHalfShape(shape);
+          bump(shape, 1);
+          entry.gateStatGains = shape;
+          entry.gateHalf = status==='half';
+          entry.half = status==='half';
+          entry.gateAwarded = true;
+        }
+      }
+    }
+    if(dqChanged){
+      const oldFrac = (orig.dg+orig.dm)/2;
+      const oldGains = (existing && existing.dailyStatGains) || l0.ds || (oldFrac ? edScaleShape(statSplitShape(d+'_daily'), oldFrac) : {});
+      bump(oldGains, -1);
+      const shape = edScaleShape(statSplitShape(d+'_daily'), (dg+dm)/2);
+      bump(shape, 1);
+      const secured = isTxetxeAccount() ? dg>0 : (dg>=1 && !!dm);
+      delete entry.dailyStatGains; delete entry.dailyDone; delete entry.dailyAwarded; delete entry.dailyXp;
+      if(secured){ entry.dailyDone = true; entry.dailyAwarded = true; entry.dailyStatGains = shape; }
+      ledPatch(d, {dg, dm, ds:shape});
+    }
+    if(flexChanged){
+      if(ed.flex){ entry.flexDone = true; entry.flexAwarded = true; }
+      else { delete entry.flexDone; delete entry.flexAwarded; delete entry.flexXp; }
+    }
+    if(sportsChanged){
+      if(ed.sports.length){ entry.sports = ed.sports.slice(); ed.sports.forEach(rememberSport); }
+      else delete entry.sports;
+    }
+    let p = (S.led && S.led[d] && S.led[d].p) ? 1 : 0;
+    if(weightChanged){
+      if(w===null){ delete S.weightLog[d]; p = 0; }
+      else { S.weightLog[d] = w; if(oldW===null) p = 1; }
+    }
+    if(logChanged){
+      if(!S.exerciseLog) S.exerciseLog = {};
+      const e = S.exerciseLog[d] || {t:Date.parse(d+'T18:00:00'), x:[]};
+      Object.keys(groups).forEach(g=>{ e.x = e.x.filter(x=>x.g!==g).concat(groups[g]); });
+      if(e.x.length) S.exerciseLog[d] = e; else delete S.exerciseLog[d];
+    }
+    // A day with nothing left that counts disappears from the history log.
+    const meaningful = entry.gate || entry.dailyDone || daySports(entry).length || entry.flexDone || entry.flexAwarded || (S.weightLog[d]!=null && existing);
+    if(meaningful){ entry.manual = true; S.history[d] = entry; }
+    else delete S.history[d];
+    // The day's weakened flag before this edit is only known if it was recorded; leave it unset
+    // otherwise so reflowTimeline() writes it from the replay.
+    const known = S.led && S.led[d] && S.led[d].w!==undefined;
+    const patch = {f:ed.flex?1:0, p};
+    if(!known) patch.w = (l0.w ? 1 : 0);
+    ledPatch(d, patch);
+  });
+
+  if(S.history[d]){
+    const h = S.history[d];
+    const parts = dayParts(h, !!(S.led[d] && S.led[d].w), S.led[d]);
+    h.xp = parts.total; h.gateXp = parts.gate; h.dailyXp = parts.daily; h.flexXp = parts.flex;
+  }
+  const hasGate = !!(S.history[d] && S.history[d].gate);
+  if(hasGate && !hadGate) noteBackfilledGate(1, S.history[d].gate);
+  else if(!hasGate && hadGate) noteBackfilledGate(-1, oldGateId);
+  const latestW = Object.keys(S.weightLog||{}).sort().pop();
+  if(weightChanged && w!==null && latestW===d) S.weight = w;
 
   if(Object.keys(gains).length) S._upStats = gains;
+  closeDayEditor(true);
   save();
   const afterLvl = levelFromXp(S.xp).lvl;
   render();
   revealNewBox(afterLvl>beforeLvl);
-  if(afterLvl>beforeLvl){
-    showLevelUp(afterLvl, gains);
-  } else if(!addedLabels.length){
-    toast('Nothing new','Everything checked was already logged for this date.');
-  } else {
+  if(afterLvl>beforeLvl) showLevelUp(afterLvl, gains);
+  else {
     const sm = reflowSummary(rf, xpBefore);
-    toast('Logged', addedLabels.join(', ')+' added for '+d+' ('+(sm.net>=0?'+':'')+sm.net+' XP net). '+sm.text);
+    toast('Day saved', d+' updated ('+(sm.net>=0?'+':'')+sm.net+' XP net). '+sm.text+(afterLvl<beforeLvl?' Back to level '+afterLvl+'.':''));
   }
-  if(Object.keys(gains).length) setTimeout(()=>{ S._upStats=null; },1800);
+  if(Object.keys(gains).length) setTimeout(()=>{ if(S) S._upStats=null; },1800);
 }
+function historyEntryDeletable(d){ return !!(S.history && S.history[d]) && d < S.day; }
+// Deleting a day is the same as saving it empty from the editor.
+function deleteHistoryEntry(d){
+  if(viewOnly || !historyEntryDeletable(d)) return;
+  const wt = S.weightLog ? S.weightLog[d] : null;
+  if(!confirm('Delete the log entry for '+d+(wt!=null?' (including the '+fmt(wt)+' kg weigh-in)':'')+'?\n\nEverything is recalculated as if that day had never been logged: its XP and stats, your streak, any streak-break penalty that day was covering, and your rotation. You can log the day again afterwards.')) return;
+  const ed = edLoad(d);
+  ed.key = null; ed.rest = false; ed.half = false; ed.dg = 0; ed.dm = 0; ed.gripHalf = false; ed.flex = false; ed.sports = []; ed.weight = '';
+  Object.keys(ed.ticks).concat('grip').forEach(g=>{ ed.ticks[g] = {}; ed.touched[g] = true; });
+  if(ed.orig.key && ed.orig.key!=='rest'){ const g = edGroupOf(ed.orig.key); ed.ticks[g] = {}; ed.touched[g] = true; }
+  commitDay(ed, null, false);
+}
+
 // Grip and mystery claim independently for half the Daily Quest reward each, but both draw from
 // one shape/total frozen the first time either is claimed (S.dailyQuest*, reset on day rollover)
 // so claim order never matters and the two halves always sum to exactly the old combined total -
@@ -4883,6 +5447,8 @@ function claimDailyPart(kind, half){
     // for the same reason, so nothing here gets clobbered if the Gate is also cleared the same day.
     S.history[S.day] = Object.assign({}, S.history[S.day], {dailyDone:true});
   }
+  ledPatch(S.day, {dg: S.gripClaimed ? 1 : (S.gripHalfToday ? .5 : 0), dm: S.mysteryClaimed ? 1 : 0, ds: Object.assign({}, S.dailyQuestGivenShape)});
+  if(S.dailyClaimed && S.history[S.day]) S.history[S.day].dailyStatGains = Object.assign({}, S.dailyQuestGivenShape);
   save();
   const after=levelFromXp(S.xp).lvl;
   render();
@@ -4989,7 +5555,7 @@ function computeAllTimeBestStreak(){
   for(const d of dates){
     const consecutive = !!(prev && d===nextDay(prev));
     if(!consecutive){ run=0; questOnlyRun=0; }
-    if(S.history[d].gate){
+    if(S.history[d].gate || daySports(S.history[d]).length){
       questOnlyRun = 0;
     } else {
       // Mirrors the live day-rollover rule exactly: 3 consecutive quest-only days are safe, the
@@ -5076,7 +5642,7 @@ function applyStreakPenalty(){
 // A day counts toward closing a streak gap the same way it does live: Gate cleared or
 // Daily Quest done. Flexibility is intentionally excluded - it never counts toward the
 // streak live either, so backfilling it alone can't cancel a break.
-function dayCountsForStreak(h){ return !!(h && (h.gate || h.dailyDone)); }
+function dayCountsForStreak(h){ return !!(h && (h.gate || h.dailyDone || daySports(h).length)); }
 function isGapFullyCovered(from, to){
   let d = from;
   while(d <= to){
@@ -5127,7 +5693,7 @@ function simulateTimeline(hist, T, hints){
   let streak=0, qos=0, run=0, last=null, gap=null, pd=null;
   for(let d=keys[0]; d<=T; d=nextDay(d)){
     const h = hist[d];
-    const gateAct = !!(h && h.gate);
+    const gateAct = !!(h && (h.gate || daySports(h).length));   // a sport counts like a Gate
     const questAct = !gateAct && !!(h && h.dailyDone);
     if(gateAct || questAct){
       if(gap){
@@ -5186,21 +5752,37 @@ function dayFlagsReal(d, h){
   if(l) return l;
   return (h && h.manual) ? {f:(h.flexDone||h.flexAwarded)?1:0, p:0} : null;
 }
+// Daily Quest XP from its two parts (dg: 0, .5 = half Grip Gate, 1), rounded like claimDailyPart().
+function dqXp(dg, dm, weak){
+  const full = weak ? 15 : 30, first = Math.round(full/2);
+  if(dg>=1 && dm) return full;
+  if(dm) return dg>0 ? Math.round(first/2) + (full-first) : first;
+  return dg>=1 ? first : (dg>0 ? Math.round(first/2) : 0);
+}
 // What one day earned. Each part is rounded the way the live award functions round it.
 function dayParts(h, weak, l){
-  const p = {gate:0, daily:0, flex:0, weight:0};
+  const p = {gate:0, daily:0, flex:0, weight:0, sport:0};
+  if(daySports(h).length) p.sport = weak ? Math.round(SPORT_XP/2) : SPORT_XP;
   if(h && h.gate && h.gate!=='rest'){
     const base = h.trial ? 120 : 100;
     const full = weak ? Math.round(base/2) : base;
     p.gate = (h.half || h.gateHalf) ? Math.round(full/2) : full;
   }
-  if(h && h.dailyDone) p.daily = weak ? 15 : 30;
+  if(l && (l.dg!==undefined || l.dm!==undefined)) p.daily = dqXp(l.dg||0, l.dm||0, weak);
+  else if(h && h.dailyDone) p.daily = weak ? 15 : 30;
   if(l && l.f) p.flex = weak ? 10 : 20;
   if(l && l.p) p.weight = weak ? 5 : 10;
-  p.total = p.gate + p.daily + p.flex + p.weight;
+  p.total = p.gate + p.daily + p.flex + p.weight + p.sport;
   return p;
 }
 function breakKey(b){ return b.type+'|'+(b.type==='gap' ? b.gapFrom : b.weakDay); }
+// Every day that earned something: history entries, plus days where something was only claimed
+// (Flexibility, weigh-in, one half of the Daily Quest) and so never got a history entry.
+function earningDays(){
+  const keys = new Set(Object.keys(S.history||{}));
+  Object.keys(S.led||{}).forEach(d=>{ const l = S.led[d]; if(l && (l.f || l.p || l.dg || l.dm)) keys.add(d); });
+  return Array.from(keys).filter(k=>DAY_RE.test(k)).sort();
+}
 function reflowTimeline(mutate){
   const T = S.day;
   const xp0 = S.xp, streak0 = S.streak||0;
@@ -5209,7 +5791,7 @@ function reflowTimeline(mutate){
   const oldSim = simulateTimeline(S.history, T, hints);
   const realFlags = {}, earnedBy = {};
   let real = 0;
-  Object.keys(S.history).filter(k=>DAY_RE.test(k)).forEach(d=>{
+  earningDays().forEach(d=>{
     const h = S.history[d];
     realFlags[d] = dayFlagsReal(d, h);
     earnedBy[d] = dayParts(h, dayWeakReal(d, h, oldSim), realFlags[d]).total;
@@ -5248,13 +5830,14 @@ function reflowTimeline(mutate){
   };
   const hadToday = S.history[T];
   const weakRealToday = !!S.penaltyToday;
-  const extraReal = (hadToday && hadToday.dailyDone) ? 0 : (S.dailyQuestXpGiven||0);
+  const todayLed = ledOf(T);
+  const extraReal = ((hadToday && hadToday.dailyDone) || (todayLed && todayLed.dg!==undefined)) ? 0 : (S.dailyQuestXpGiven||0);
   const oldLoss = oldSim.breaks.reduce((a,b)=>a+oldLossMap[breakKey(b)], 0);
 
   mutate();
 
   const newSim = simulateTimeline(S.history, T, hints);
-  const newKeys = Object.keys(S.history).filter(k=>DAY_RE.test(k));
+  const newKeys = earningDays();
   let nw = 0;
   const flips = [];
   newKeys.forEach(d=>{
@@ -5285,7 +5868,7 @@ function reflowTimeline(mutate){
 
   // Today's own partial state follows the weakened flip.
   if(weakNewToday!==weakRealToday){
-    if(extraReal) S.dailyQuestXpGiven = extraNew;
+    if(S.dailyQuestXpGiven) S.dailyQuestXpGiven = weakNewToday ? Math.round(S.dailyQuestXpGiven/2) : S.dailyQuestXpGiven*2;
     if(S.gateHalfToday && S.history[T]) S.gateHalfXpGiven = dayParts(S.history[T], weakNewToday, null).gate;
   }
 
@@ -5320,7 +5903,7 @@ function reflowTimeline(mutate){
     const before = h ? dayWeakReal(d, h, oldSim) : (d===T ? weakRealToday : false);
     const after = newSim.weak.has(d);
     if(before!==after) flipped.push({day:d, now:after});
-    S.led[d] = {w:after?1:0, f:(fl&&fl.f)?1:0, p:(fl&&fl.p)?1:0};
+    S.led[d] = Object.assign({}, S.led[d], {w:after?1:0, f:(fl&&fl.f)?1:0, p:(fl&&fl.p)?1:0});
   });
   S.breakLog = newSim.breaks.map(b=>({type:b.type, gapFrom:b.gapFrom, weakDay:b.weakDay, streakBefore:b.streakBefore, loss:lossOfNew(b)})).slice(-80);
   S.lastBreakGapFrom = null; S.lastBreakGapTo = null; S.lastBreakStreakBefore = null;
@@ -5362,15 +5945,17 @@ function todayGateEngaged(){
 // A Gate day added (delta 1) or removed (-1) after the fact moves the rotation and the deload
 // counter exactly as if it had been cleared on its day. If today's Gate is already under way the
 // rotation move waits for tonight's rollover so today's own Gate is not swapped under the user.
-function noteBackfilledGate(delta){
-  if(!delta) return;
+function noteBackfilledGate(delta, gate){
+  if(!delta || gate==='muscleup') return;
   if(delta>0){
     if(todayGateEngaged()) S.pendingAdv = (S.pendingAdv||0) + delta; else advanceRotationBy(delta);
-    if(deloadActive()) S.deload.left = Math.max(0, (S.deload.left||0)-1);
-    else S.sessionsSinceDeload = (S.sessionsSinceDeload||0) + 1;
+    if(gate!=='rest'){
+      if(deloadActive()) S.deload.left = Math.max(0, (S.deload.left||0)-1);
+      else S.sessionsSinceDeload = (S.sessionsSinceDeload||0) + 1;
+    }
   } else {
     if(todayGateEngaged()) S.pendingAdv = (S.pendingAdv||0) - 1; else advanceRotationBy(-1);
-    S.sessionsSinceDeload = Math.max(0, (S.sessionsSinceDeload||0) - 1);
+    if(gate!=='rest') S.sessionsSinceDeload = Math.max(0, (S.sessionsSinceDeload||0) - 1);
   }
 }
 function reflowSummary(rf, xpBefore){
