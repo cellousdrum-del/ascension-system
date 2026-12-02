@@ -94,6 +94,7 @@ The day editor (`commitDay`, also behind `deleteHistoryEntry`) and the removal o
 - `S.led[day] = {w, f, p, dg, dm, ds}` records per day whether it was weakened (halved XP), whether Flexibility and weight XP were given, the two Daily Quest parts (`dg` 0, .5 = half Grip Gate, 1, and `dm`) and the stat points they gave (`ds`). A half-claimed quest has no history entry, so `earningDays()` (history keys plus `led` days with XP) is what the reflow sums. Live claims also store `gateStatGains` and `dailyStatGains` in the history entry.
 - `S.breakLog` records each break (`type`, `gapFrom`, `weakDay`, `streakBefore`, `loss`) so a cancelled break can give back exactly what it cost.
 - Old days from before the engine have inferred flags and estimated penalties. Stats are not replayed and trial bonuses are not invented for backfilled days.
+- The Ascension Log (`buildHistory`) shows each day's XP per part (Gate, Daily Quest or Grip Gate, sports, Flexibility, weigh-in) and the day total, computed with `dayParts`, so it always matches what the engine pays.
 - When changing any reward or streak rule, update `simulateTimeline` and `dayParts` too and re-run a scenario comparison (skip a day, backfill, compare with logging on time).
 
 ### Other sports

@@ -4591,30 +4591,30 @@ function buildHistory(){
       dayList.map(d=>{
         const h=S.history[d]||{partial:true};
         const w=S.weightLog?S.weightLog[d]:null;
-        let line;
-        if(!h.manual){
-          // A live day can be Gate-only, Daily-Quest-only (no gate field at all) or both.
-          const parts = [];
-          if(h.gate==='rest') parts.push('Rest day confirmed');
-          else if(h.gate){
-            const dayLabel = h.gate==='custom' ? esc(h.customName||'Custom Day') : (GATES[h.gate] ? GATES[h.gate].name : esc(h.gate));
-            parts.push(`${dayLabel} ${h.half?'half-cleared':'cleared'} (+${h.xp||0} XP)`);
-          }
-          if(h.dailyDone) parts.push('Daily Quest');
-          if(daySports(h).length) parts.push(esc(daySports(h).join(', ')));
-          line = parts.length ? parts.join(' + ') : (h.partial ? 'Partial session, Gate not cleared' : 'Logged');
-        } else {
-          const parts = [];
-          if(h.gate==='custom') parts.push(esc(h.customName||'Custom Day')+(h.gateHalf?' half-cleared':' cleared'));
-          else if(h.gate) parts.push((GATES[h.gate] ? GATES[h.gate].name : esc(h.gate))+(h.gateHalf?' half-cleared':' cleared'));
-          if(h.gate==='rest') parts[parts.length-1] = 'Rest day confirmed';
-          if(h.dailyDone) parts.push('Daily Quest');
-          if(daySports(h).length) parts.push(esc(daySports(h).join(', ')));
-          if(h.flexDone) parts.push('Flexibility');
-          line = (parts.length ? parts.join(' + ') : 'Logged') + ' (logged manually';
-          line += h.xp ? `, +${h.xp} XP total)` : ')';
+        // One line per day with the XP each part paid, from the same rules the timeline engine uses.
+        const led = ledOf(d);
+        const weak = !!(led && led.w);
+        const pr = dayParts(S.history[d] ? h : null, weak, led || null);
+        const xpTag = n => n ? ` (+${n} XP)` : '';
+        const parts = [];
+        if(h.gate==='rest') parts.push('Rest day confirmed');
+        else if(h.gate){
+          const nm = h.gate==='custom' ? esc(h.customName||'Custom Day') : (GATES[h.gate] ? GATES[h.gate].name : esc(h.gate));
+          parts.push(nm+((h.half||h.gateHalf)?' half-cleared':' cleared')+xpTag(pr.gate));
         }
-        if(w!=null) line+=` &middot; Weight ${fmt(w)} kg`;
+        if(pr.daily || h.dailyDone){
+          const dg = led && led.dg!==undefined ? led.dg : null;
+          const lbl = (isTxetxeAccount() && dg!==null && !(dg>=1 && led.dm)) ? (dg>=1 ? 'Grip Gate' : dg>0 ? 'Grip Gate half' : '')+(led.dm ? (dg>0?' + ':'')+'Mystery task' : '') : 'Daily Quest';
+          parts.push((lbl||'Daily Quest')+xpTag(pr.daily));
+        }
+        if(daySports(h).length) parts.push(esc(daySports(h).join(', '))+xpTag(pr.sport));
+        if(pr.flex) parts.push('Flexibility'+xpTag(pr.flex));
+        else if(h.flexDone) parts.push('Flexibility');
+        let line = parts.length ? parts.join(' + ') : (h.partial ? 'Partial session, Gate not cleared' : 'Logged');
+        const dayXp = pr.total + ((led && led.p && w!=null) ? (weak?5:10) : 0);
+        if(h.manual) line += ' (logged manually)';
+        if(dayXp) line += ` <b style="color:var(--gold)">= ${dayXp} XP</b>`;
+        if(w!=null) line+=` &middot; Weight ${fmt(w)} kg${(led && led.p) ? ' (+'+(weak?5:10)+' XP)' : ''}`;
         const edit = (!viewOnly && d < S.day) ? ` <button type="button" onclick="openDayEditor(${jsq(d)})" style="background:none;border:1px solid var(--line);color:var(--cyan-soft);font-size:11px;padding:1px 7px;border-radius:2px;cursor:pointer;margin-left:4px">Edit</button>` : '';
         const del = (!viewOnly && historyEntryDeletable(d)) ? ` <button type="button" onclick="deleteHistoryEntry(${jsq(d)})" style="background:none;border:1px solid rgba(255,107,107,.45);color:#ff8080;font-size:11px;padding:1px 7px;border-radius:2px;cursor:pointer;margin-left:4px">Delete</button>` : '';
         return `<p style="margin:0 0 8px;font-size:13px"><b style="color:var(--cyan-soft)">${d}</b> - ${line}${edit}${del}</p>` + exerciseLogHtml(d);
