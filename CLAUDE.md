@@ -142,9 +142,21 @@ There is no build and no test suite. The usual loop:
 
 iOS home-screen PWAs can resume without reloading, which is why the app has a manual refresh button.
 
-When `sw.js` changes, bump `CACHE_NAME` (now `ascension-system-v2`).
+When `sw.js` changes, bump `CACHE_NAME` (now `ascension-system-v4`).
 
 **Restoring the pre-design-pass version (2026-11-19).** A full copy of the app as it was before the design pass is in `../babeskopiak/aurretik_diseinua_2026-11-19/` (outside the repo, identical to commit d468248), with before/after screenshots in `../babeskopiak/aurretik_diseinua_2026-11-19_irudiak/`. The same `index.html` is also in `backups/index.backup-2026-11-19-pre-diseinua.html`. To roll back, copy `index.html` and `sw.js` from that folder over the current ones, bump `CACHE_NAME` again (for example to v3), deploy and commit. No data or rules changed, so a rollback is safe.
+
+### Diseno electrico 2026-12-09 (commit cd2c261, deployed)
+
+- **Restore point.** `../babeskopiak/aurretik_diseinu_elektrikoa_2026-12-09/` (index.html, sw.js, manifest.json, firebase.json, CLAUDE.md, byte-identical to commit 1115b76) and the local git tag `aurretik-diseinu-elektrikoa-2026-12-09`. Roll back with `git checkout aurretik-diseinu-elektrikoa-2026-12-09 -- index.html`, set `CACHE_NAME` to v5, deploy and commit. No data, rules or business logic changed, so a rollback is safe.
+- **What changed.** A CSS override block at the end of `<style>` ("Diseinu elektrikoa"): near-black background #08090e, solid panels #12141c with 12px corners and small corner marks, Inter for text (Orbitron kept for game headings and numbers), smaller and denser rows, softer rank glows (`--rc` per `.win.rank-x`). Main accent stays the System blue #4da3ff, gold is the second colour; violet no longer drives the XP bar or the refresh button.
+- **Navigation.** `renderTabNav()` now draws SVG icons and the `.tabbar` is a fixed bottom bar (same buttons, ids, `data-tour` and `switchTab` calls, so the tour and `renderTabBar()` work unchanged). The header row is a thin `.topbar` (?, title, gear) and the refresh button sits at its right. `body.editing-day` hides the bar. The connection badge moved above it.
+- **Home.** Wanderer Mode and Dumbbells Today sit side by side in `.mode-row`. The rank badge is an XP ring (`.xp-ring`, `--p` = level progress). `statBox()` adds a mini bar relative to the strongest stat; stats are four compact columns.
+- **Progress.** `activityHeatmap()` (read-only over `S.history`, today from `S.gateDoneToday`/sports/`dailyClaimed`) draws the last 18 weeks in the Ascension Log: blue by effort (quest only, half or sport, cleared Gate), gold for rest days.
+- **Gotcha.** `#app` must never get a `transform` or a fill-forward animation, or the fixed bottom bar stops being fixed.
+- **Tested.** Headless Edge at 390x844 and 1280 wide, with the Firebase modules replaced by a stub (fake user doc, no writes to production): all six tabs, the tutorial step on a bottom-bar tab, the day editor, level-up overlay and toast. Classic script checked with `new Function`, module with `node --check`. Not tested on a real phone, nor in an admin dive.
+- **Push.** `git push` failed with 403 (the active GitHub account has no write access to this repo), so `cd2c261` and the tag are local only and the GitHub Actions deploy did not run (hosting was deployed by hand).
+- **New UI text** (English, listed in `../diseinu_aldaketak_2026-12-09.md`): heatmap legend "Less", "More", "Rest".
 
 **Headless testing note.** Without logging in, a test page can set `myUsername`, call `render()` with `S=null` to get onboarding, then `startGame()`. `currentUid` stays null, so `pushCloud()` writes nothing to Firestore. The harness used for the design pass lives only in that session's scratchpad.
 
