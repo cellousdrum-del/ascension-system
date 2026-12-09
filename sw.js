@@ -1,4 +1,4 @@
-var CACHE_NAME = "ascension-system-v4";
+var CACHE_NAME = "ascension-system-v5";
 var APP_SHELL = [
   "./",
   "./index.html",

@@ -428,7 +428,7 @@
     font-family:'Inter',system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.4;
     background:radial-gradient(900px 420px at 50% -8%, rgba(77,163,255,0.08), transparent 65%), var(--bg);
     background-attachment:fixed;
-    padding-top:max(8px,env(safe-area-inset-top));
+    padding-top:calc(12px + env(safe-area-inset-top));
     padding-bottom:calc(86px + env(safe-area-inset-bottom));
   }
   body::before{opacity:.14}
@@ -442,7 +442,7 @@
   .account-icon-btn:hover{background:var(--panel-2);box-shadow:none}
   .account-icon-btn.active{background:rgba(77,163,255,0.16);border-color:var(--cyan);box-shadow:0 0 12px rgba(77,163,255,0.35);color:#fff}
   .topbar .eyebrow{font-size:10px;letter-spacing:.26em;text-shadow:0 0 10px rgba(77,163,255,0.5)}
-  .refresh-btn{top:calc(max(8px,env(safe-area-inset-top)) + 1px);right:max(calc(14px + env(safe-area-inset-right)), calc((100vw - 520px)/2));
+  .refresh-btn{top:calc(12px + env(safe-area-inset-top) + 1px);right:max(calc(14px + env(safe-area-inset-right)), calc((100vw - 520px)/2));
     width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--muted)}
   .refresh-btn:hover{color:var(--ink)}
 
