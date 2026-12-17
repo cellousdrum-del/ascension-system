@@ -2332,6 +2332,7 @@ async function loadFriendsData(){
     if(el) el.innerHTML = '<p class="note">Could not load friends.</p>';
   }
 }
+const HIDDEN_HUNTERS = new Set(['UHzA6rEoejMStiCtrw2HEOnspZC3']);
 function buildFriendsSectionsHtml(){
   let html = '';
   if(incomingRequests.length){
@@ -2356,8 +2357,9 @@ function buildFriendsSectionsHtml(){
       || ((threads[ib]||{}).ts||0)-((threads[ia]||{}).ts||0)
       || a.username.localeCompare(b.username);
   };
+  // Kontu ezkutuak (Amatxu): adminak bakarrik ikusten ditu, edo DM hari bat dagoenean.
   // Banned accounts only show to the admin, or where a DM thread already exists.
-  const others = (allHunters||[]).filter(h=>!friendUids.has(h.uid) && (!h.banned || (viewOnly?viewerIsAdmin:myIsAdmin) || threads[dmThreadId(currentUid,h.uid)])).sort(order);
+  const others = (allHunters||[]).filter(h=>!friendUids.has(h.uid) && (!HIDDEN_HUNTERS.has(h.uid) || (viewOnly?viewerIsAdmin:myIsAdmin) || threads[dmThreadId(currentUid,h.uid)]) && (!h.banned || (viewOnly?viewerIsAdmin:myIsAdmin) || threads[dmThreadId(currentUid,h.uid)])).sort(order);
   html += `
     <section class="win">
       <div class="eyebrow">Friends</div>
