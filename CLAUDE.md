@@ -198,3 +198,9 @@ This repo is meant as a **reference and starting point**. It is not a template t
 - **Decide what to keep.** The core loop (daily workout → XP → level/rank → streak) is the part worth reusing. Social, admin, avatar and custom routines are optional layers; dropping them makes the file far easier to work with.
 - **One file is fine at this size.** If the app grows much beyond this one, splitting it into modules with a small build step (e.g. Vite) is reasonable.
 - **Change one thing at a time** and test it in the browser before moving on. Most bugs in this app came from rewards and the streak getting out of sync, so test both claim orders and the next-day rollover whenever a reward or streak rule changes.
+
+## Top gap fix (2026-12-09)
+- The electric pass had set `body` padding-top to `max(8px, inset)`, so on iPhone the header sat flush under the status bar. Now `calc(20px + env(safe-area-inset-top))` (raised from 12px after Josu asked for a bit more), and `.refresh-btn` top follows it. sw cache `ascension-system-v6`. Commit after 9249eba, deployed. Not checked on a real iPhone.
+
+## Christmas challenge (2026-12-17)
+- `XMAS` block above `render()`. 8 training days (Gate or sport, rest days excluded) between 2026-12-17 and 2027-01-06 unlock one wish: 500 XP, a one-use streak shield (`S.streakShield`), double XP for 7 days (`S.doubleXpUntil`, added by `xmasBonus()` on every live XP award) or a feature request. State in `S.xmas` {seen, wish, day, text}. The card can be claimed until 2027-01-13. The private mailer repo (`olantzero.mjs`) emails the owner each wish. The shield and double XP stay in the code after the season.

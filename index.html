@@ -581,6 +581,25 @@
     body{font-size:14.5px}
   }
 
+  /* Christmas challenge 2026 */
+  .win.xmas{border:1px solid #e5484d;background:linear-gradient(160deg,rgba(229,72,77,.22),rgba(22,163,74,.18));box-shadow:0 0 22px rgba(229,72,77,.35)}
+  .xm-head{display:flex;justify-content:space-between;align-items:center;font-family:'Orbitron',sans-serif;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+  .xm-pips{display:flex;gap:5px;margin:10px 0}
+  .xm-pips i{flex:1;height:10px;border-radius:5px;background:rgba(255,255,255,.14)}
+  .xm-pips i.on{background:var(--gold);box-shadow:0 0 8px rgba(251,191,36,.7)}
+  .xm-text,.xm-done{font-size:14px;line-height:1.45}
+  .xm-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:11px}
+  .xm-list span{border:1px solid rgba(251,191,36,.4);border-radius:20px;padding:4px 9px}
+  .xm-wish{display:flex;gap:10px;align-items:center;width:100%;text-align:left;min-height:48px;margin-top:8px;padding:8px 12px;border:1px solid rgba(251,191,36,.5);border-radius:6px;background:rgba(0,0,0,.28);color:inherit;font:inherit;cursor:pointer}
+  .xm-wish b,.xm-wish small{display:block}
+  .xm-wish small{font-size:11px;opacity:.75}
+  .xmas textarea{width:100%;box-sizing:border-box;margin-top:8px;padding:8px;font:inherit;font-size:16px;color:inherit;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.2);border-radius:6px}
+  .xm-perks{margin-top:10px;font-size:11px;letter-spacing:.06em;color:var(--gold)}
+  #xmasIntro{position:fixed;inset:0;z-index:78;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(5,7,15,.88)}
+  #xmasIntro .xm-box{max-width:340px;text-align:center;padding:24px 20px;border:1px solid #e5484d;border-radius:10px;background:linear-gradient(160deg,#2a1116,#0c2418);box-shadow:0 0 40px rgba(229,72,77,.45)}
+  #xmasIntro .xm-big{font-size:54px}
+  #xmasIntro h3{font-family:'Orbitron',sans-serif;color:var(--gold);text-transform:uppercase;letter-spacing:.08em;margin:8px 0}
+  #xmasIntro p{font-size:14px;line-height:1.5;margin:0 0 16px}
 </style>
 </head>
 <body>
@@ -3272,6 +3291,82 @@ function renderVerifyGate(){
 }
 
 const app = document.getElementById('app');
+// ---- Christmas challenge 2026: 8 training days, then a letter to Olantzero ----
+const XMAS = {start:'2026-12-17', end:'2027-01-06', grace:'2027-01-13', goal:8};
+const XMAS_WISHES = {
+  xp:      {icon:'⚡', name:'500 XP', desc:'A one-off boost, paid on the spot.'},
+  shield:  {icon:'🛡️', name:'Streak shield', desc:'Saves your streak the next time it would break.'},
+  double:  {icon:'✨', name:'Double XP for 7 days', desc:'Everything you earn counts twice, starting today.'},
+  feature: {icon:'💡', name:'Ask for a feature', desc:'An exercise or a change you want in the app. It gets built for you.'}
+};
+let xmasDraft = '';
+function xmasCount(){
+  return Object.keys(S.history||{}).filter(d=>{
+    const h = S.history[d];
+    return d>=XMAS.start && d<=XMAS.end && h && ((h.gate && h.gate!=='rest') || daySports(h).length);
+  }).length;
+}
+function xmasDoubleOn(){ return !!(S && S.doubleXpUntil && today()<=S.doubleXpUntil); }
+function xmasBonus(n){ return xmasDoubleOn() ? n : 0; }
+function xmasPerks(){
+  const p = [];
+  if(S.streakShield>0) p.push('🛡️ Streak shield ready');
+  if(xmasDoubleOn()) p.push('✨ Double XP until '+S.doubleXpUntil);
+  return p.length ? `<div class="xm-perks">${p.join(' · ')}</div>` : '';
+}
+function xmasCard(){
+  const t = today();
+  if(viewOnly || t<XMAS.start || t>XMAS.grace) return '';
+  const n = Math.min(xmasCount(), XMAS.goal), won = n>=XMAS.goal, wish = S.xmas && S.xmas.wish;
+  if(t>XMAS.end && (!won || wish)) return '';
+  if(!(S.xmas && S.xmas.seen)) setTimeout(xmasIntro, 700);
+  const pips = Array.from({length:XMAS.goal},(_,i)=>`<i class="${i<n?'on':''}"></i>`).join('');
+  let body;
+  if(wish){
+    const w = XMAS_WISHES[wish];
+    body = `<div class="xm-done">${w.icon} Olantzero got your letter. Your wish: <b>${w.name}</b>${wish==='feature'?' - "'+esc(S.xmas.text||'')+'"':''}</div>`;
+  } else if(won){
+    body = `<div class="xm-text"><b>You made it!</b> Write your letter to Olantzero and choose <b>one</b> wish${t>XMAS.end?' before '+XMAS.grace:''}.</div>
+      ${['xp','shield','double'].map(k=>`<button class="xm-wish" onclick="xmasWish('${k}')"><span>${XMAS_WISHES[k].icon}</span><span><b>${XMAS_WISHES[k].name}</b><small>${XMAS_WISHES[k].desc}</small></span></button>`).join('')}
+      <textarea id="xmasTxt" rows="2" maxlength="500" aria-label="Your feature request" placeholder="Dear Olantzero, in the app I would like..." oninput="xmasDraft=this.value">${esc(xmasDraft)}</textarea>
+      <button class="xm-wish" onclick="xmasWish('feature')"><span>${XMAS_WISHES.feature.icon}</span><span><b>${XMAS_WISHES.feature.name}</b><small>${XMAS_WISHES.feature.desc}</small></span></button>`;
+  } else {
+    body = `<div class="xm-text">Train on <b>${XMAS.goal} days</b> between Dec 17 and Jan 6 (a Gate or a sport, one per day) and Olantzero will grant you a wish.</div>
+      <div class="xm-list">${Object.values(XMAS_WISHES).map(w=>`<span>${w.icon} ${w.name}</span>`).join('')}</div>`;
+  }
+  return `<section class="win xmas">
+    <div class="xm-head"><span>🎄 Christmas Challenge</span><b>${n} / ${XMAS.goal}</b></div>
+    <div class="xm-pips">${pips}</div>${body}</section>`;
+}
+function xmasIntro(){
+  if(!S || viewOnly || (S.xmas && S.xmas.seen) || document.getElementById('xmasIntro')) return;
+  if(document.querySelector('#overlay.show, [id$="Overlay"].show')) return;
+  const d = document.createElement('div');
+  d.id = 'xmasIntro';
+  d.innerHTML = `<div class="xm-box" role="dialog" aria-modal="true" aria-label="Christmas Challenge">
+    <div class="xm-big">🎄</div><h3>Christmas Challenge</h3>
+    <p>Train on <b>${XMAS.goal} days</b> before <b>Jan 6</b> and write a letter to <b>Olantzero</b>. He grants you one wish of your choice.</p>
+    <button class="btn">Challenge accepted</button></div>`;
+  d.querySelector('button').onclick = ()=>{ d.remove(); S.xmas = Object.assign({}, S.xmas, {seen:true}); save(); };
+  document.body.appendChild(d);
+}
+function xmasWish(k){
+  if(viewOnly || !XMAS_WISHES[k] || (S.xmas && S.xmas.wish) || xmasCount()<XMAS.goal || today()>XMAS.grace) return;
+  const text = xmasDraft.trim().slice(0,500);
+  if(k==='feature' && text.length<3){ toast('Empty letter','Write what you would like first.'); return; }
+  if(!confirm('Send your letter asking for "'+XMAS_WISHES[k].name+'"? You only get one wish.')) return;
+  const before = levelFromXp(S.xp).lvl;
+  S.xmas = Object.assign({}, S.xmas, {wish:k, day:today(), text:k==='feature'?text:'', seen:true});
+  if(k==='xp') S.xp += 500;
+  if(k==='shield') S.streakShield = (S.streakShield||0)+1;
+  if(k==='double'){ let d = today(); for(let i=0;i<6;i++) d = nextDay(d); S.doubleXpUntil = d; }
+  save();
+  const after = levelFromXp(S.xp).lvl;
+  render();
+  if(after>before) showLevelUp(after,{});
+  else toast('Wish granted','Olantzero says: '+XMAS_WISHES[k].name+'.');
+}
+
 function render(){
   const vb = document.getElementById('viewBar');
   renderViewBar();
@@ -3450,6 +3545,10 @@ function render(){
       if((S.questOnlyStreak||0) >= 3 && S.streak>0) brokeStreak = true;
       S.questOnlyStreak = (S.questOnlyStreak||0) + 1;
     }
+    if(brokeStreak && S.streakShield>0){
+      S.streakShield--; brokeStreak = false; S.lastActive = yesterday(); S.questOnlyStreak = 0;
+      setTimeout(()=>toast('Shield used',"Olantzero's streak shield saved your streak."), 900);
+    }
     if(brokeStreak){
       // Only a genuine missing-day gap (not the quest-only grace period expiring) is ever
       // recoverable by backfilling - there's nothing to "fill in" for a grace-period break
@@ -3623,6 +3722,7 @@ function render(){
     </div>
     </div>
     ` : ''}
+    ${xmasCard()}
     <section class="win" data-tour="hunter">
       <div class="hunter-top">
         <div>
@@ -3641,6 +3741,7 @@ function render(){
         ${statBox('Endurance',S.stats.end,'end')}
         ${statBox('Agility',S.stats.agi,'agi')}
       </div>
+      ${xmasPerks()}
       ${S.penaltyToday?`<div class="penalty" style="margin-top:10px">⚠ WEAKENED - streak broken. Half XP and doubled grip reps until tomorrow. Forgot to log a day? Add it under Progress &gt; Log or edit a past day and this lifts by itself.</div>`:''}
     </section>
 
@@ -4672,6 +4773,7 @@ function completeGate(){
   const fullXp = weakened ? Math.round(baseXp/2) : baseXp;
   const xpGain = wasHalf ? Math.max(0, fullXp-(S.gateHalfXpGiven||0)) : fullXp;
   S.xp += xpGain;
+  S.xp += xmasBonus(xpGain);
   bumpStreak();
   noteSession();
   S.gateDoneToday=true;
@@ -4729,6 +4831,7 @@ function completeGateHalf(){
   S._upStats = givenShape;
 
   S.xp += halfXp;
+  S.xp += xmasBonus(halfXp);
   bumpStreak();
   noteSession();
   S.gateDoneToday = true;
@@ -4943,6 +5046,7 @@ function toggleSportToday(n){
   const weakened = !!S.penaltyToday;
   const xpGain = weakened ? Math.round(SPORT_XP/2) : SPORT_XP;
   S.xp += xpGain;
+  S.xp += xmasBonus(xpGain);
   bumpStreak();
   S.history[S.day] = Object.assign({}, S.history[S.day], {sports:[n]});
   save();
@@ -5634,6 +5738,7 @@ function claimDailyPart(kind, half){
   S._upStats = halfShape;
 
   S.xp += xpGain;
+  S.xp += xmasBonus(xpGain);
   if(half){
     S.gripHalfToday = true;
   } else {
@@ -5690,6 +5795,7 @@ function claimMobility(){
   const before=levelFromXp(S.xp).lvl;
   const xpGain = weakened ? Math.round(20/2) : 20;
   S.xp+=xpGain; S.mobilityClaimed=true;
+  S.xp += xmasBonus(xpGain);
   ledPatch(S.day, {f:1});
   save();
   const after=levelFromXp(S.xp).lvl;
@@ -5748,6 +5854,7 @@ function logWeight(){
     const weakened = !!S.penaltyToday;
     const xpGain = weakened ? Math.round(10/2) : 10;
     S.xp+=xpGain;
+    S.xp += xmasBonus(xpGain);
     ledPatch(S.day, {p:1});
     save(); render();
     toast('Ascension','Weight logged - +'+xpGain+' XP'+(weakened?' (weakened, halved)':''));
@@ -5784,7 +5891,11 @@ function computeAllTimeBestStreak(){
 function bumpStreak(){
   if(S.lastActive===today()) return;
   const y=yesterday();
-  const broke = S.lastActive!=null && S.lastActive!==y && S.streak>0;
+  let broke = S.lastActive!=null && S.lastActive!==y && S.streak>0;
+  if(broke && S.streakShield>0){
+    S.streakShield--; S.lastActive = y; broke = false;
+    setTimeout(()=>toast('Shield used',"Olantzero's streak shield saved your streak."), 3500);
+  }
   if(broke){
     S.lastBreakGapFrom = nextDay(S.lastActive);
     S.lastBreakGapTo = y;
@@ -6209,6 +6320,7 @@ let toastT;
 // Jakinarazpena: iraupena testuaren luzeraren araberakoa, sakatuta ixten da, eta aukeran
 // ekintza-botoi bat (adib. Undo) dauka.
 function toast(h,b,act){
+  if(/^\+\d+ XP|- \+\d+ XP/.test(b) && xmasDoubleOn()) b += ' Doubled by Olantzero.';
   document.getElementById('toast-h').textContent=h;
   document.getElementById('toast-b').textContent=b;
   const btn=document.getElementById('toast-act');
