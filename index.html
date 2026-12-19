@@ -767,42 +767,48 @@ const GATES = {
         {n:'Seated dumbbell shoulder press', t:'3x10-12', d:'Shoulders. Control the descent 2-3 s.'},
         {n:'Dumbbell chest fly', t:'3x10-12', d:'Chest, isolation.'},
         {n:'Dumbbell lateral raise', t:'3x12-15', d:'Light weight, clean form.'},
-        {n:'Overhead dumbbell triceps extension', t:'3x12-15', d:'Triceps.'}
+        {n:'Overhead dumbbell triceps extension', t:'3x12-15', d:'Triceps.'},
+        {n:'Lying leg raises', t:'3x10-12', d:'Lower back flat on the floor. Abs.'}
       ],
       [ // D
         {n:'Flat dumbbell bench press', t:'4x10-12', d:'Chest - heavier than last tier.'},
         {n:'Seated dumbbell shoulder press', t:'4x10-12', d:'Shoulders. Slower negative, 2-3 s down.'},
         {n:'Dumbbell chest fly', t:'3x12-15', d:'Chest, isolation.'},
         {n:'Dumbbell lateral raise (slower tempo)', t:'4x12-15', d:'Light weight, 1s pause at the top.'},
-        {n:'Overhead dumbbell triceps extension', t:'4x12-15', d:'Triceps.'}
+        {n:'Overhead dumbbell triceps extension', t:'4x12-15', d:'Triceps.'},
+        {n:'Lying leg raises', t:'3x12-15', d:'Lower back flat on the floor. Abs.'}
       ],
       [ // C
         {n:'Flat dumbbell bench press', t:'4x10-15', d:'Chest - heavier than last tier.'},
         {n:'Seated dumbbell shoulder press', t:'4x10-12', d:'Shoulders. Slow negative, 3-4 s down.'},
         {n:'Dumbbell chest fly', t:'4x12-15', d:'Chest, isolation.'},
         {n:'Single-arm dumbbell lateral raise', t:'3x12-15 /side', d:'Strict form, one side at a time.'},
-        {n:'Weighted overhead triceps extension', t:'4x12-15', d:'Pause 1s at the top.'}
+        {n:'Weighted overhead triceps extension', t:'4x12-15', d:'Pause 1s at the top.'},
+        {n:'Lying leg raises (slow)', t:'3x12-15', d:'3s down. Abs.'}
       ],
       [ // B
         {n:'Flat dumbbell bench press', t:'4x12-15', d:'Chest - heavier, slower tempo.'},
         {n:'Dumbbell push press', t:'3x10-12', d:'Press into a slight leg drive. Combo movement.'},
         {n:'Dumbbell chest fly (slow)', t:'4x12-15', d:'Chest, isolation.'},
         {n:'Single-arm dumbbell lateral raise (paused)', t:'4x12-15 /side', d:'1s pause at the top, one side at a time.'},
-        {n:'Weighted overhead triceps extension', t:'4x15', d:'Heavier, longer hold at the top.'}
+        {n:'Weighted overhead triceps extension', t:'4x15', d:'Heavier, longer hold at the top.'},
+        {n:'Lying leg raises with hip lift', t:'3x10-12', d:'Curl the hips off the floor at the top. Abs.'}
       ],
       [ // A
         {n:'Flat dumbbell bench press', t:'5x10-15', d:'Max weight, slow controlled tempo.'},
         {n:'Dumbbell push press', t:'4x10-12', d:'Press into a slight leg drive. Combo movement.'},
         {n:'Dumbbell chest fly', t:'4x12-15', d:'Chest, isolation.'},
         {n:'Single-arm lateral raise + press combo', t:'4x10-12 /side', d:'Raise then press without resetting.'},
-        {n:'Weighted overhead triceps extension', t:'4x12-15', d:'Heavy, 2s hold at the top.'}
+        {n:'Weighted overhead triceps extension', t:'4x12-15', d:'Heavy, 2s hold at the top.'},
+        {n:'Weighted lying leg raises', t:'3x10-12', d:'Light dumbbell between the feet. Abs.'}
       ],
       [ // S
         {n:'Flat dumbbell bench press (paused)', t:'5x12-15', d:'Heaviest weight, 1s pause at the top.'},
         {n:'Dumbbell push press', t:'5x10-12', d:'Heaviest weight, strict form.'},
         {n:'Dumbbell chest fly (slow negative)', t:'5x12-15', d:'3-4s down on every rep.'},
         {n:'Single-arm lateral raise + press combo', t:'5x10-12 /side', d:'Heavier, slower tempo throughout.'},
-        {n:'Weighted overhead triceps extension', t:'5x15', d:'Heaviest weight, 3s hold at the top.'}
+        {n:'Weighted overhead triceps extension', t:'5x15', d:'Heaviest weight, 3s hold at the top.'},
+        {n:'Weighted lying leg raises (slow)', t:'4x10-12', d:'Light dumbbell between the feet, 3s down. Abs.'}
       ]
     ],
     tiers:[
@@ -812,7 +818,8 @@ const GATES = {
         {n:'Pike push-ups (incline, hands elevated)', t:'3x8-10', d:'Hands on a bench or step, feet on the ground. Shoulders.'},
         {n:'Wall walk-ins', t:'3x3-5', d:'From a push-up position, walk your feet up a low wall a few steps, then back down. Balance.'},
         {n:'Push-ups (variations)', t:'4x10-15', d:'Alternate standard, diamond and wide grip.'},
-        {n:'Pseudo-planche push-ups', t:'3x8', d:'Hands by hips, torso leaning. Shoulders.'}
+        {n:'Pseudo-planche push-ups', t:'3x8', d:'Hands by hips, torso leaning. Shoulders.'},
+        {n:'Side plank', t:'3x20-30s /side', d:'Obliques.'}
       ],
       [ // D
         {n:'Parallel bar dips (controlled)', t:'4x10-12', d:'Chest and triceps. 2s pause at the bottom.'},
@@ -820,7 +827,8 @@ const GATES = {
         {n:'Pike push-ups', t:'4x10-12', d:'Full range, feet on the ground, hips piked high. Shoulders.'},
         {n:'Wall handstand hold (chest-to-wall)', t:'3x15-20s', d:'Kick up to the wall, hips against it, hold steady. Balance.'},
         {n:'Push-ups (variations)', t:'4x12-15', d:'Alternate standard, diamond and wide grip.'},
-        {n:'Pseudo-planche push-ups', t:'3x9', d:'Hands by hips, torso leaning a bit further. Shoulders.'}
+        {n:'Pseudo-planche push-ups', t:'3x9', d:'Hands by hips, torso leaning a bit further. Shoulders.'},
+        {n:'Side plank (longer hold)', t:'3x30-40s /side', d:'Obliques.'}
       ],
       [ // C
         {n:'Parallel bar dips (slow negative)', t:'4x10-15', d:'Chest and triceps. 3s down on every rep.'},
@@ -828,7 +836,8 @@ const GATES = {
         {n:'Pike push-ups (feet elevated)', t:'4x8-12', d:'Feet on a low box. Shoulders.'},
         {n:'Wall handstand hold (chest-to-wall, extended)', t:'3x25-35s', d:'Longer hold, keep a tight hollow body. Balance.'},
         {n:'Push-ups (variations)', t:'4x15-20', d:'Alternate standard, diamond and wide grip.'},
-        {n:'Pseudo-planche push-ups (deep lean)', t:'3x10', d:'2s pause at the bottom. Shoulders.'}
+        {n:'Pseudo-planche push-ups (deep lean)', t:'3x10', d:'2s pause at the bottom. Shoulders.'},
+        {n:'Side plank with hip dip', t:'3x10-12 /side', d:'Obliques.'}
       ],
       [ // B
         {n:'Parallel bar dips (slow negative)', t:'4x12-15', d:'Chest and triceps. Add weight if it feels easy.'},
@@ -836,7 +845,8 @@ const GATES = {
         {n:'Floating pike push-ups', t:'3x5-8', d:'Feet unsupported in the air, no wall or box. Shoulders and balance.'},
         {n:'Wall handstand hold (back-to-wall)', t:'3x20-30s', d:'Face away from the wall for a freer, more realistic balance challenge. Balance.'},
         {n:'Push-ups (variations)', t:'5x15-18', d:'Alternate standard, diamond and wide grip.'},
-        {n:'Pseudo-planche push-ups (deeper lean)', t:'4x10', d:'3s pause at the bottom. Shoulders.'}
+        {n:'Pseudo-planche push-ups (deeper lean)', t:'4x10', d:'3s pause at the bottom. Shoulders.'},
+        {n:'Side plank with top-leg raise', t:'3x10-12 /side', d:'Obliques.'}
       ],
       [ // A
         {n:'L-sit parallel bar dips', t:'4x8-12', d:'Legs held straight out through the whole set. Chest, triceps, core.'},
@@ -845,7 +855,8 @@ const GATES = {
         {n:'Wall handstand push-ups', t:'3x5-8', d:'Feet against a wall or tree, as vertical as you can control. Shoulders.'},
         {n:'Freestanding handstand practice', t:'5x10-15s', d:'Kick up away from the wall, aim for short unsupported holds. Balance.'},
         {n:'Push-ups (variations)', t:'5x15-20', d:'Alternate standard, diamond and wide grip.'},
-        {n:'Pseudo-planche push-ups (max lean)', t:'4x10', d:'Slow tempo, hold the lean. Shoulders.'}
+        {n:'Pseudo-planche push-ups (max lean)', t:'4x10', d:'Slow tempo, hold the lean. Shoulders.'},
+        {n:'Weighted side plank', t:'3x20-30s /side', d:'Weight resting on the top hip. Obliques.'}
       ],
       [ // S
         {n:'Weighted L-sit parallel bar dips', t:'5x8-12', d:'Add weight in the backpack. Chest, triceps, core.'},
@@ -854,7 +865,8 @@ const GATES = {
         {n:'Wall handstand push-ups (deficit)', t:'4x6-10', d:'Hands elevated on blocks for extra range. Shoulders.'},
         {n:'Freestanding handstand push-up negatives', t:'3x2-4', d:'Kick up freestanding, lower slowly under control, catch yourself before the bottom. Balance.'},
         {n:'Push-ups (variations, weighted)', t:'5x18-22', d:'Add weight in the backpack.'},
-        {n:'Pseudo-planche push-ups (full lean, weighted)', t:'4x12', d:'Hold the deepest lean you can control.'}
+        {n:'Pseudo-planche push-ups (full lean, weighted)', t:'4x12', d:'Hold the deepest lean you can control.'},
+        {n:'Weighted side plank (long hold)', t:'3x30-40s /side', d:'Weight resting on the top hip. Obliques.'}
       ]
     ]},
   // Calisthenics is Pull's default now (a pull-up bar is assumed) - see toggleDumbbellsToday() and
@@ -870,7 +882,8 @@ const GATES = {
         {n:'Inverted rows', t:'4x8-12', d:'Low bar or two sturdy chairs. Adjust body angle for difficulty.'},
         {n:'Chin-ups', t:'3x5-8', d:'Underhand grip. Biceps and back.'},
         {n:'Wide-grip rear-delt rows', t:'3x10-12', d:'Low bar, hands wide and elbows flared, pull to the upper chest. Rear delts and upper back.'},
-        {n:'Dead hang', t:'3x20-30s', d:'Grip and shoulder health.'}
+        {n:'Dead hang', t:'3x20-30s', d:'Grip and shoulder health.'},
+        {n:'Hanging oblique knee raises', t:'3x8-10 /side', d:'Knees towards one elbow, then the other. Obliques.'}
       ],
       [ // D
         {n:'Tuck front lever hold (feet supported)', t:'3x8-12s', d:'Knees tucked, feet resting on a low support behind you, lean back toward horizontal.'},
@@ -878,7 +891,8 @@ const GATES = {
         {n:'Inverted rows (feet elevated slightly)', t:'4x10-12', d:'A step or low ledge under the heels.'},
         {n:'Chin-ups', t:'4x6-8', d:'Underhand grip. Biceps and back.'},
         {n:'Wide-grip rear-delt rows (slower tempo)', t:'3x12-15', d:'2s pause at the top. Rear delts and upper back.'},
-        {n:'Dead hang', t:'3x25-35s', d:'Grip and shoulder health.'}
+        {n:'Dead hang', t:'3x25-35s', d:'Grip and shoulder health.'},
+        {n:'Hanging oblique knee raises', t:'3x10-12 /side', d:'Knees towards one elbow, then the other. Obliques.'}
       ],
       [ // C
         {n:'Tuck front lever hold', t:'3x8-12s', d:'Knees tucked tight to the chest, fully unsupported, hips high.'},
@@ -886,7 +900,8 @@ const GATES = {
         {n:'Archer pull-ups (assisted)', t:'3x4-6 /side', d:'Shift weight to one arm each rep.'},
         {n:'Inverted rows (feet elevated)', t:'4x10-15', d:'Feet up on a bench or ledge for a harder angle.'},
         {n:'Chin-ups (slow negative)', t:'4x6-10', d:'3-4s controlled descent.'},
-        {n:'Wide-grip rear-delt rows (feet elevated)', t:'4x10-12', d:'Feet up on a bench for a harder angle. Rear delts and upper back.'}
+        {n:'Wide-grip rear-delt rows (feet elevated)', t:'4x10-12', d:'Feet up on a bench for a harder angle. Rear delts and upper back.'},
+        {n:'Hanging oblique knee raises (paused)', t:'3x10-12 /side', d:'1s pause at the top. Obliques.'}
       ],
       [ // B
         {n:'Advanced tuck front lever hold', t:'3x6-10s', d:'Hips extended further, body flatter.'},
@@ -894,23 +909,26 @@ const GATES = {
         {n:'Archer pull-ups (assisted)', t:'4x5-7 /side', d:'Shift weight to one arm each rep.'},
         {n:'Inverted rows (feet elevated, slow)', t:'5x12-15', d:'3s controlled tempo each way.'},
         {n:'Chin-ups (slow negative)', t:'4x8-10', d:'4-5s controlled descent.'},
-        {n:'Wide-grip rear-delt rows (feet elevated, paused)', t:'4x12-15', d:'2s pause at the top of each rep. Rear delts and upper back.'}
+        {n:'Wide-grip rear-delt rows (feet elevated, paused)', t:'4x12-15', d:'2s pause at the top of each rep. Rear delts and upper back.'},
+        {n:'Hanging oblique leg raises', t:'3x8-10 /side', d:'Legs as straight as you can, up to one side. Obliques.'}
       ],
       [ // A
         {n:'Straddle front lever hold', t:'3x5-8s', d:'Legs straight and spread wide to shorten the lever.'},
         {n:'Weighted or max-rep pull-ups', t:'5x8-12', d:'Add weight in the backpack if bodyweight feels easy.'},
         {n:'Archer pull-ups', t:'4x6-8 /side', d:'Full range, minimal assistance.'},
-        {n:'One-arm-assisted pull-up', t:'4x4-6 /side', d:'Support wrist with the other hand.'},
-        {n:'Typewriter pull-ups', t:'3x6-8', d:'Pull up, shift side to side at the top.'},
-        {n:'L-sit pull-ups', t:'3x5-8', d:'Legs held straight out during the pull.'}
+        {n:'Weighted chin-ups', t:'4x6-10', d:'Underhand grip, weight in the backpack. Biceps and lats.'},
+        {n:'Archer inverted rows', t:'4x6-8 /side', d:'Low bar, one arm does the pulling. Mid back and rear delts.'},
+        {n:'L-sit pull-ups', t:'3x5-8', d:'Legs held straight out during the pull.'},
+        {n:'Hanging oblique leg raises (slow)', t:'3x8-10 /side', d:'Slow descent. Obliques.'}
       ],
       [ // S
         {n:'Full front lever negatives', t:'3x3-5', d:'Lower slowly from a pull-up into full front lever position, under control.'},
         {n:'Weighted pull-ups', t:'5x8-12', d:'Max weight in the backpack you can control.'},
         {n:'Archer pull-ups (weighted)', t:'5x6-8 /side', d:'Full range, added weight if possible.'},
-        {n:'One-arm-assisted pull-up', t:'5x5-7 /side', d:'Minimal support from the free hand.'},
-        {n:'Typewriter pull-ups (slow)', t:'4x8-10', d:'Slow controlled shift side to side at the top.'},
-        {n:'L-sit pull-ups (weighted)', t:'4x6-8', d:'Legs straight out, added weight if possible.'}
+        {n:'Weighted chin-ups (slow negative)', t:'5x6-10', d:'Underhand grip, 3s down. Biceps and lats.'},
+        {n:'Archer inverted rows (feet elevated)', t:'4x8-10 /side', d:'Low bar, one arm does the pulling. Mid back and rear delts.'},
+        {n:'L-sit pull-ups (weighted)', t:'4x6-8', d:'Legs straight out, added weight if possible.'},
+        {n:'Hanging windshield wipers', t:'3x6-8', d:'Legs up, sweep side to side under control. Obliques.'}
       ]
     ],
     dumbbellTiers:[
@@ -919,42 +937,54 @@ const GATES = {
         {n:'Dumbbell biceps curl', t:'3x10-12', d:'Control the descent 2-3 s.'},
         {n:'Hammer curl', t:'3x10-12', d:'Brachialis and forearm.'},
         {n:'Rear-delt raises', t:'3x12-15', d:'Light weight, clean form.'},
-        {n:'Shrugs', t:'3x12-15', d:'Traps.'}
+        {n:'Shrugs', t:'3x12-15', d:'Traps.'},
+        {n:'Dumbbell pullover', t:'3x10-12', d:'Lats. Lie on a bench or the floor, arms almost straight, slow stretch.'},
+        {n:'Russian twists', t:'3x16-20', d:'Feet on the floor, touch the floor each side. Obliques.'}
       ],
       [ // D
         {n:'One-arm dumbbell row', t:'4x10-12', d:'Back - heavier than last tier.'},
         {n:'Dumbbell biceps curl', t:'4x10-12', d:'Slower negative, 2-3 s down.'},
         {n:'Hammer curl', t:'3x12-15', d:'Brachialis and forearm.'},
         {n:'Rear-delt raises (slower tempo)', t:'4x12-15', d:'Light weight, 1s pause at the top.'},
-        {n:'Shrugs', t:'4x12-15', d:'Traps.'}
+        {n:'Shrugs', t:'4x12-15', d:'Traps.'},
+        {n:'Dumbbell pullover', t:'3x12-15', d:'Lats. Lie on a bench or the floor, arms almost straight, slow stretch.'},
+        {n:'Russian twists (feet off the floor)', t:'3x16-20', d:'Obliques.'}
       ],
       [ // C
         {n:'One-arm dumbbell row', t:'4x10-15', d:'Back - heavier than last tier.'},
         {n:'Dumbbell biceps curl', t:'4x10-12', d:'Slow negative, 3-4 s down.'},
         {n:'Hammer curl', t:'4x12-15', d:'Brachialis and forearm.'},
         {n:'Single-arm rear-delt raises', t:'3x12-15 /side', d:'Strict form, one side at a time.'},
-        {n:'Weighted shrugs', t:'4x12-15', d:'Pause 1s at the top.'}
+        {n:'Weighted shrugs', t:'4x12-15', d:'Pause 1s at the top.'},
+        {n:'Dumbbell pullover', t:'4x10-12', d:'Lats. Lie on a bench or the floor, arms almost straight, slow stretch.'},
+        {n:'Dumbbell Russian twists', t:'3x16-20', d:'Feet off the floor, one dumbbell. Obliques.'}
       ],
       [ // B
         {n:'One-arm dumbbell row', t:'4x12-15', d:'Back - heavier, slower tempo.'},
         {n:'Curl to press', t:'3x10-12', d:'Curl into a strict press. Combo movement.'},
         {n:'Cross-body hammer curl', t:'3x12-15', d:'Brachialis and forearm.'},
         {n:'Single-arm rear-delt raises (paused)', t:'4x12-15 /side', d:'1s pause at the top, one side at a time.'},
-        {n:'Weighted shrugs', t:'4x15', d:'Heavier, longer hold at the top.'}
+        {n:'Weighted shrugs', t:'4x15', d:'Heavier, longer hold at the top.'},
+        {n:'Dumbbell pullover', t:'4x12-15', d:'Lats. Lie on a bench or the floor, arms almost straight, slow stretch.'},
+        {n:'Dumbbell woodchops', t:'3x10-12 /side', d:'Low to high across the body, controlled. Obliques.'}
       ],
       [ // A
         {n:'One-arm dumbbell row', t:'5x10-15', d:'Max weight, slow controlled tempo.'},
         {n:'Curl to press', t:'4x10-12', d:'Curl into a strict press. Combo movement.'},
         {n:'Cross-body hammer curl', t:'4x12-15', d:'Brachialis and forearm.'},
         {n:'Single-arm rear-delt raise + row combo', t:'4x10-12 /side', d:'Raise then row without resetting.'},
-        {n:'Weighted shrugs', t:'4x12-15', d:'Heavy, 2s hold at the top.'}
+        {n:'Weighted shrugs', t:'4x12-15', d:'Heavy, 2s hold at the top.'},
+        {n:'Dumbbell pullover', t:'4x12-15', d:'Lats. Lie on a bench or the floor, arms almost straight, slow stretch.'},
+        {n:'Dumbbell woodchops (slow)', t:'3x10-12 /side', d:'3s on the way down. Obliques.'}
       ],
       [ // S
         {n:'One-arm dumbbell row (paused)', t:'5x12-15', d:'Heaviest weight, 1s pause at the top.'},
         {n:'Curl to press', t:'5x10-12', d:'Heaviest weight, strict form.'},
         {n:'Cross-body hammer curl (slow negative)', t:'5x12-15', d:'3-4s down on every rep.'},
         {n:'Single-arm rear-delt raise + row combo', t:'5x10-12 /side', d:'Heavier, slower tempo throughout.'},
-        {n:'Weighted shrugs', t:'5x15', d:'Heaviest weight, 3s hold at the top.'}
+        {n:'Weighted shrugs', t:'5x15', d:'Heaviest weight, 3s hold at the top.'},
+        {n:'Dumbbell pullover', t:'5x12-15', d:'Lats. Lie on a bench or the floor, arms almost straight, slow stretch.'},
+        {n:'Dumbbell woodchops (heavy)', t:'4x10-12 /side', d:'Heavier, slower tempo. Obliques.'}
       ]
     ]},
   legs:{ name:'LEGS', sub:'Dumbbells - Home', wandererSub:'Park - Calisthenics', icon:'\ud83d\udfe3', color:'violet',
@@ -965,42 +995,48 @@ const GATES = {
         {n:'Bulgarian split squat', t:'3x8-10 /leg', d:'Dumbbells in hands. Gold with light weight.'},
         {n:'Romanian deadlift', t:'4x10-12', d:'Hips back, hamstrings and glutes.'},
         {n:'Walking lunges', t:'3x10 /leg', d:'With dumbbells.'},
-        {n:'Calf raises', t:'4x15-20', d:'One dumbbell, full range.'}
+        {n:'Calf raises', t:'4x15-20', d:'One dumbbell, full range.'},
+        {n:'Nordic hamstring curl (short negatives)', t:'3x3-5', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Lower only as far as you control.'}
       ],
       [ // D
         {n:'Goblet squat', t:'4x11-14', d:'Heavier, controlled tempo.'},
         {n:'Bulgarian split squat', t:'4x9-11 /leg', d:'Dumbbells in hands, heavier than last tier.'},
         {n:'Romanian deadlift', t:'4x11-14', d:'Heavier, hips back, hamstrings and glutes.'},
         {n:'Walking lunges', t:'4x10 /leg', d:'With dumbbells, heavier.'},
-        {n:'Calf raises', t:'4x18-22', d:'One dumbbell, full range.'}
+        {n:'Calf raises', t:'4x18-22', d:'One dumbbell, full range.'},
+        {n:'Nordic hamstring curl (negatives)', t:'3x4-6', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Lower in 3s, push back up with the hands.'}
       ],
       [ // C
         {n:'Goblet squat', t:'4x12-15', d:'Heavier, pause 1-2s at the bottom.'},
         {n:'Bulgarian split squat (deficit)', t:'4x8-10 /leg', d:'Rear foot elevated higher. Dumbbells in hands.'},
         {n:'Romanian deadlift', t:'4x12-15', d:'Heavier, slow controlled tempo.'},
         {n:'Weighted walking lunges', t:'4x10 /leg', d:'Heavier dumbbells, longer stride.'},
-        {n:'Single-leg calf raises', t:'4x15-20 /leg', d:'One dumbbell, full range.'}
+        {n:'Single-leg calf raises', t:'4x15-20 /leg', d:'One dumbbell, full range.'},
+        {n:'Nordic hamstring curl (slow negatives)', t:'3x5-6', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Lower in 5s.'}
       ],
       [ // B
         {n:'Goblet squat (paused)', t:'5x12-15', d:'Heavier, 2s pause at the bottom.'},
         {n:'Bulgarian split squat (deficit)', t:'4x9-11 /leg', d:'Heavier, rear foot elevated.'},
         {n:'Romanian deadlift (slow)', t:'4x13-16', d:'Heavier, 3s controlled descent.'},
         {n:'Weighted walking lunges', t:'4x11 /leg', d:'Heavier dumbbells, longer stride.'},
-        {n:'Single-leg calf raises', t:'4x17-20 /leg', d:'One dumbbell, full range.'}
+        {n:'Single-leg calf raises', t:'4x17-20 /leg', d:'One dumbbell, full range.'},
+        {n:'Nordic hamstring curl (paused negatives)', t:'4x4-6', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Pause halfway down.'}
       ],
       [ // A
         {n:'Goblet squat', t:'5x12-15', d:'Max weight, 3s pause at the bottom.'},
         {n:'Bulgarian split squat (deficit)', t:'4x10-12 /leg', d:'Heavy, rear foot elevated.'},
         {n:'Single-leg Romanian deadlift', t:'4x10-12 /leg', d:'Balance and hamstring/glute control.'},
         {n:'Weighted walking lunges', t:'4x12 /leg', d:'Heavy dumbbells.'},
-        {n:'Single-leg calf raises (weighted)', t:'4x15-20 /leg', d:'Added dumbbell weight.'}
+        {n:'Single-leg calf raises (weighted)', t:'4x15-20 /leg', d:'Added dumbbell weight.'},
+        {n:'Nordic hamstring curl (assisted)', t:'4x5-8', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Small push from the hands to come back up.'}
       ],
       [ // S
         {n:'Goblet squat (heaviest, paused)', t:'5x14-16', d:'Max weight, 3-4s pause at the bottom.'},
         {n:'Bulgarian split squat (deficit)', t:'5x10-12 /leg', d:'Heaviest weight, rear foot elevated.'},
         {n:'Single-leg Romanian deadlift', t:'5x10-12 /leg', d:'Heaviest weight, strict balance control.'},
         {n:'Weighted walking lunges', t:'5x12 /leg', d:'Heaviest dumbbells, long stride.'},
-        {n:'Single-leg calf raises (weighted, slow)', t:'5x18-20 /leg', d:'Added weight, 2s pause at the top.'}
+        {n:'Single-leg calf raises (weighted, slow)', t:'5x18-20 /leg', d:'Added weight, 2s pause at the top.'},
+        {n:'Nordic hamstring curl (full)', t:'4x5-8', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Down and up with as little help as possible.'}
       ]
     ],
     wandererTiers:[
@@ -1009,42 +1045,50 @@ const GATES = {
         {n:'Split squat (rear foot elevated)', t:'3x10-12 /leg', d:'Bench or ledge behind you. Bodyweight Bulgarian split squat.'},
         {n:'Single-leg Romanian deadlift', t:'4x10-12 /leg', d:'Bodyweight. Balance and hamstring control.'},
         {n:'Walking lunges', t:'3x12 /leg', d:'Bodyweight, full stride.'},
-        {n:'Calf raises (step edge)', t:'4x20-25', d:'Full range, pause at the top.'}
+        {n:'Calf raises (step edge)', t:'4x20-25', d:'Full range, pause at the top.'},
+        {n:'Nordic hamstring curl (short negatives)', t:'3x3-5', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Lower only as far as you control.'}
       ],
       [ // D
         {n:'Bodyweight squats (paused)', t:'4x18-22', d:'Full depth, 1s pause at the bottom.'},
         {n:'Split squat (rear foot elevated)', t:'4x11-13 /leg', d:'Bench or ledge behind you, slower tempo.'},
         {n:'Single-leg Romanian deadlift', t:'4x11-13 /leg', d:'Bodyweight, slower and more controlled.'},
         {n:'Walking lunges', t:'4x13 /leg', d:'Bodyweight, longer stride.'},
-        {n:'Calf raises (step edge, slower)', t:'4x22-26', d:'Full range, 2s pause at the top.'}
+        {n:'Calf raises (step edge, slower)', t:'4x22-26', d:'Full range, 2s pause at the top.'},
+        {n:'Nordic hamstring curl (negatives)', t:'3x4-6', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Lower in 3s, push back up with the hands.'}
       ],
       [ // C
         {n:'Jump squats', t:'4x12-15', d:'Explosive, soft landing.'},
         {n:'Bulgarian split squat (deficit)', t:'4x10-12 /leg', d:'Front foot elevated too, for extra range.'},
         {n:'Single-leg Romanian deadlift (slow)', t:'4x12-15 /leg', d:'3s down, controlled.'},
         {n:'Weighted walking lunges', t:'4x12 /leg', d:'Add weight in the backpack.'},
-        {n:'Single-leg calf raises', t:'4x15-20 /leg', d:'Step edge, full range.'}
+        {n:'Single-leg calf raises', t:'4x15-20 /leg', d:'Step edge, full range.'},
+        {n:'Nordic hamstring curl (slow negatives)', t:'3x5-6', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Lower in 5s.'}
       ],
       [ // B
         {n:'Jump squats (higher volume)', t:'4x14-16', d:'Explosive, soft landing.'},
         {n:'Bulgarian split squat (deficit)', t:'4x11-13 /leg', d:'Front and rear foot both elevated.'},
         {n:'Single-leg Romanian deadlift (slow, paused)', t:'4x13-15 /leg', d:'3s down, 1s pause at the bottom.'},
         {n:'Weighted walking lunges', t:'4x13 /leg', d:'Heavier backpack.'},
-        {n:'Single-leg calf raises (slower)', t:'4x17-20 /leg', d:'Step edge, 2s pause at the top.'}
+        {n:'Single-leg calf raises (slower)', t:'4x17-20 /leg', d:'Step edge, 2s pause at the top.'},
+        {n:'Nordic hamstring curl (paused negatives)', t:'4x4-6', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Pause halfway down.'}
       ],
       [ // A
         {n:'Pistol squat progression', t:'4x5-8 /leg', d:'Assisted (hold a post) or full pistol if ready.'},
         {n:'Jump lunges', t:'4x10 /leg', d:'Explosive, alternate legs each rep.'},
         {n:'Shrimp squats', t:'3x5-8 /leg', d:'Advanced single-leg squat, back knee stays low.'},
         {n:'Weighted walking lunges', t:'4x14 /leg', d:'Heavy backpack, long stride.'},
-        {n:'Single-leg calf raises (weighted)', t:'4x20 /leg', d:'Added backpack weight.'}
+        {n:'Single-leg calf raises (weighted)', t:'4x20 /leg', d:'Added backpack weight.'},
+        {n:'Nordic hamstring curl (assisted)', t:'4x5-8', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Small push from the hands to come back up.'},
+        {n:'Single-leg Romanian deadlift (backpack)', t:'3x10-12 /leg', d:'Weight in the backpack. Hamstrings, glutes, lower back.'}
       ],
       [ // S
         {n:'Pistol squats', t:'4x6-9 /leg', d:'Full unassisted range where possible.'},
         {n:'Jump lunges (weighted)', t:'5x10 /leg', d:'Explosive, weight in the backpack.'},
         {n:'Shrimp squats (deeper, slower)', t:'4x6-9 /leg', d:'Advanced single-leg squat, slow controlled tempo.'},
         {n:'Weighted walking lunges', t:'5x14 /leg', d:'Heaviest backpack, long stride.'},
-        {n:'Single-leg calf raises (weighted, slow)', t:'5x20 /leg', d:'Added backpack weight, 2s pause at the top.'}
+        {n:'Single-leg calf raises (weighted, slow)', t:'5x20 /leg', d:'Added backpack weight, 2s pause at the top.'},
+        {n:'Nordic hamstring curl (full)', t:'4x5-8', d:'Hamstrings. Anchor your feet under something heavy, hips straight. Down and up with as little help as possible.'},
+        {n:'Single-leg Romanian deadlift (heavy backpack)', t:'4x10-12 /leg', d:'Heaviest backpack, 3s down. Hamstrings, glutes, lower back.'}
       ]
     ]},
   // One-off surprise day in December (owner account only, see maybeStartMuscleUpDay()). Same list at
@@ -2443,6 +2487,12 @@ const MUSCLE_RULES = [
   [/bicycle/i, {obliques:.7,abs_up:.7,abs_low:.4}],
   [/reverse crunch/i, {abs_low:1,abs_up:.4,hipflex:.4}],
   [/v-up/i, {abs_up:.8,abs_low:.8,hipflex:.5}],
+  [/l-sit pull-?up/i, {lats:1,biceps:.5,brachialis:.3,midback:.5,delts_r:.3,trapsup:.2,flexors:.3,abs_low:.6,abs_up:.4,hipflex:.8}],
+  [/l-sit.*dips/i, {chestlow:1,tri_long:.8,tri_lat:.8,delts_f:.5,serratus:.2,abs_low:.6,abs_up:.4,hipflex:.8}],
+  [/curl to press/i, {biceps:1,brachialis:.5,delts_f:1,delts_s:.7,tri_long:.5,tri_lat:.5,trapsup:.3,flexors:.4}],
+  [/pull-?over/i, {lats:1,chestlow:.4,tri_long:.4,serratus:.3}],
+  [/false grip/i, {flexors:1,lats:.3}],
+  [/transition negative/i, {lats:.8,chestlow:.6,tri_long:.6,tri_lat:.6,biceps:.4,brachialis:.3,delts_f:.3}],
   [/l-sit|tuck hold/i, {hipflex:1,abs_low:.8,abs_up:.6,tri_lat:.5,tri_long:.3,flexors:.4}],
   [/knee raise|leg raise|toes-to-bar/i, {abs_low:1,hipflex:.8,abs_up:.4,flexors:.3,obliques:.2}],
   [/dragon/i, {abs_low:1,abs_up:.8,hipflex:.5,lats:.3}],
