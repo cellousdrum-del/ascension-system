@@ -23,10 +23,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      # Apparen fitxategiak bakarrik argitaratu, ez biltegi osoa (babeskopiak, arauak, dokumentazioa).
+      - name: Collect the public files
+        run: |
+          mkdir _site
+          cp index.html sw.js manifest.json icon-192.png icon-512.png apple-touch-icon.png _site/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -18,11 +18,11 @@ If you are here to build a **new, separate app** from this one, read "Building y
 
 | File | What it is |
 |---|---|
-| `index.html` | **The entire app**: HTML, CSS and JS in one file (~4,500 lines). No build step, no framework, no npm. |
+| `index.html` | **The entire app**: HTML, CSS and JS in one file (~7,000 lines). No build step, no framework, no npm. |
 | `firestore.rules` | Firestore security rules (a copy of what is deployed). |
 | `firebase.json`, `.firebaserc` | Firebase Hosting config and project id. `index.html` is served with `Cache-Control: no-cache` (without it, users see a stale app for about an hour after each deploy). |
-| `sw.js`, `manifest.json`, `icon-*.png`, `apple-touch-icon.png` | PWA: network-first service worker with an offline fallback, plus the install manifest and icons. |
-| `.github/workflows/` | Deploys to Firebase Hosting (needs a `FIREBASE_SERVICE_ACCOUNT` secret) and to GitHub Pages on every push to `main`. |
+| `sw.js`, `manifest.json`, `icon-*.png`, `apple-touch-icon.png` | PWA: network-first service worker (5 s timeout, only good responses are cached) with an offline fallback and a cached Firebase SDK, plus the install manifest and icons. |
+| `.github/workflows/` | Deploys to Firebase Hosting (needs a `FIREBASE_SERVICE_ACCOUNT` secret) and to GitHub Pages (app files only) on every push to `main`. |
 | `backups/` | Dated full copies of `index.html` taken before each change. History only; not deployed. |
 
 ## 2. Architecture
@@ -143,7 +143,7 @@ There is no build and no test suite. The usual loop:
 
 iOS home-screen PWAs can resume without reloading, which is why the app has a manual refresh button.
 
-When `sw.js` changes, bump `CACHE_NAME` (now `ascension-system-v4`).
+When `sw.js` changes, bump `CACHE_NAME` (now `ascension-system-v8`). When the Firebase SDK version changes in `index.html`, change `SDK_CACHE` and `SDK_BASE` in `sw.js` too.
 
 **Restoring the pre-design-pass version (2026-11-19).** A full copy of the app as it was before the design pass is in `../babeskopiak/aurretik_diseinua_2026-11-19/` (outside the repo, identical to commit d468248), with before/after screenshots in `../babeskopiak/aurretik_diseinua_2026-11-19_irudiak/`. The same `index.html` is also in `backups/index.backup-2026-11-19-pre-diseinua.html`. To roll back, copy `index.html` and `sw.js` from that folder over the current ones, bump `CACHE_NAME` again (for example to v3), deploy and commit. No data or rules changed, so a rollback is safe.
 
@@ -213,3 +213,11 @@ This repo is meant as a **reference and starting point**. It is not a template t
 - A day one ahead of `today()` (another device's clock or time zone) is not rolled back.
 - `recordedWeakDay()` makes the timeline engine use the day a break was really paid (`S.breakLog`, then `S.led`).
 - Another account's data goes through `safeState()` before an admin dive. `streakOk()` in the rules only accepts a number, or the value already stored.
+
+## Audit fixes (2026-12-24)
+- **Dates.** `nextDay`, `prevDayOf` and `yesterday` use `shiftDay` (pure calendar arithmetic, safe with clock changes and any time zone). `bumpStreak()` counts `S.day`, not the clock. `rollIfNewDay()` rolls the day over when the app comes back to the foreground, except for an unfinished session before 04:00. A corrected clock (`gap<0`) is never a break.
+- **Timeline engine.** `reflowTimeline()` keeps what an existing day was really paid (`weakAfter`) unless the edit itself changes its weakened status. Before, a manual day older than `S.led` was halved by any later edit. Breaks keep the day they already had (`hints`).
+- **Double XP.** `xmasBonus(n, part)` records the doubled part in `S.led[day].x`, and `dayParts(h, weak, l, d)` returns it as `bonus`, so removing or editing a day takes back exactly what it gave.
+- **Level of the day.** `dayLevel()` keeps the level of the first tick (`S.gateLvl`) while the day has ticks, so levelling up mid-session does not change today's list. Use it, not `levelFromXp`, for today's exercises.
+- **Flags.** `keptFlags` preserves the admin-only flags through "erase all progress". A ban signs out an open session.
+- **Rules.** Messages, DMs and requests must carry the sender's own stored username, a username cannot change once set, banned accounts cannot send anything or delete their doc, `dmId` must match the participants, and `contactEmails` only takes the account's own Auth email. Two accounts can still sign up with the same username through the API.

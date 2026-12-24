@@ -1698,6 +1698,12 @@ function gateInfo(gateId){
    exercises - so every single rank-up changes the actual training, not just the badge/color.
    Occasional next-tier trial previews still apply at every boundary except the top (S). ---------- */
 const GATE_TIER_BOUNDARIES = [15,30,50,70,90];
+// Ariketen markak posizioz gordetzen dira: saio erdian mailaz igotzeak ez du eguneko zerrenda aldatu behar.
+// Lehen seriearekin maila finkatzen da (S.gateLvl) eta egun horretan markak dauden bitartean mantentzen da.
+function dayLevel(){
+  const g = S.gateLvl;
+  return (g && g.d===S.day && g.l>0 && todayGateEngaged()) ? g.l : levelFromXp(S.xp).lvl;
+}
 function gateTierIndex(level){
   if(level<15) return 0;
   if(level<30) return 1;
@@ -1835,7 +1841,13 @@ function startSyncWatcher(){
       return;
     }
     if(d && S && !viewOnly && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites){
-      ['isAdmin','banned','emailGateExempt'].forEach(k=>{ if(d[k]!==undefined) S[k]=d[k]; else delete S[k]; });
+      copyFlags(d, S);
+      if(S.banned){
+        toast('Account suspended','This account has been banned by an admin.');
+        window.fb.signOut(window.fb.auth).catch(()=>{});
+        return;
+      }
+      if(myIsAdmin!==!!S.isAdmin){ myIsAdmin = !!S.isAdmin; render(); }
       onServerState(d);
     }
   }, ()=>{});
@@ -1868,6 +1880,7 @@ function loadLocalCloud(uid){
 const FLAG_KEYS = ['isAdmin','banned','emailGateExempt'];
 function newSync(uid){ return {uid:uid||null, known:[], past:[], dirty:false, user:false, ver:0, pushing:false, conflict:false, seen:null}; }
 let sync = newSync();
+let keptFlags = {};       // hardReset() ondoren kontuaren baimen-markak ez galtzeko
 let rendering = false;   // render() barruko gordeketa automatikoak ez dira erabiltzailearen aldaketak
 let pushTimer;
 function canonJson(v){
@@ -2005,7 +2018,15 @@ function retryLoad(){
   const u = window.fb.auth.currentUser;
   if(u && !S){ app.innerHTML = '<p class="note" style="text-align:center;margin-top:40px">Loading...</p>'; onAuthReady(u); }
 }
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushCloud(); });
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushCloud(); else rollIfNewDay(); });
+window.addEventListener('pagehide', ()=>{ flushCloud(); });
+// Orria aurreko egunetik irekita badago, eguna aldatu ezer ukitu aurretik. Gauerdia pasatuta erdi eginda
+// dagoen saioa ez da ezabatzen (goizeko 4ak arte).
+function rollIfNewDay(){
+  if(!S || viewOnly || ED || sync.conflict || !S.day || S.day>=today()) return;
+  if(new Date().getHours()<4 && todayGateEngaged() && (!S.gateDoneToday || S.gateHalfToday)) return;
+  render();
+}
 function save(){
   if(viewOnly || !S || !sync.uid) return;
   sync.dirty = true; sync.ver++;
@@ -2015,8 +2036,9 @@ function save(){
 }
 function ymd(d){ const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${day}`; }
 function today(){ return ymd(new Date()); }
-function yesterday(){ return ymd(new Date(Date.now()-864e5)); }
-function nextDay(dateStr){ return ymd(new Date(new Date(dateStr+'T00:00:00Z').getTime()+864e5)); }
+// Egutegiko egunak UTCn zenbatzen dira: ordu-aldaketak (23/25 orduko egunak) eta ordu-eremuak ez dute eragiten.
+function yesterday(){ return shiftDay(today(), -1); }
+function nextDay(dateStr){ return shiftDay(dateStr, 1); }
 
 function deriveEmail(username){ return username.toLowerCase().trim()+'@ascension.local'; }
 function looksLikeEmail(s){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((s||'').trim()); }
@@ -2083,7 +2105,7 @@ async function onAuthReady(user){
     myIsAdmin = !!(data && data.isAdmin);
     pendingImport = null;
     S = data;
-    sync = newSync(user.uid);
+    sync = newSync(user.uid); keptFlags = {};
     sync.known = known;
     if(S && pend){ sync.dirty = true; sync.user = !!pend.user; pushCloud(); }
     else if(S && fresh) save();   // dokumenturik gabeko kontua: gailuko kopia edo inportatutakoa igo
@@ -2109,7 +2131,7 @@ async function onAuthReady(user){
     stopRequestWatcher();
     stopDmUnreadWatcher();
     stopSyncWatcher();
-    sync = newSync(); document.getElementById('syncConflict')?.remove();
+    sync = newSync(); keptFlags = {}; document.getElementById('syncConflict')?.remove();
     currentUid = null; S = null; ownS = null; myUsername = null; myIsAdmin = false;
     dmWith = null; dmMsgs = []; friendsList = []; incomingRequests = []; allHunters = null;
     friendUids = new Set(); outgoingPendingUids = new Set(); incomingPendingUids = new Set();
@@ -2705,7 +2727,7 @@ function shiftDay(ymd, n){ const t = new Date(ymd+'T00:00:00Z'); t.setUTCDate(t.
 function todayMuscleLoad(){
   const load = {};
   if(!S) return load;
-  const lvl = levelFromXp(S.xp).lvl, g = todaysGate();
+  const lvl = dayLevel(), g = todaysGate();
   if(g!=='rest') addLoad(load, exerciseListLoad(effectiveGateExercises(S.day, g, lvl), (e,i)=>(S.exSets||{})[i]||0));
   if(isTxetxeAccount()) addLoad(load, exerciseListLoad(gripGateExercises(lvl), (e,i)=>(S.gripExSets||{})[i]||0));
   return load;
@@ -2935,7 +2957,7 @@ function logExerciseSet(g, ex, count, req){
 // One-time catch-up for sets ticked before the log existed.
 function syncLogFromLive(){
   if(!S || viewOnly) return;
-  const lvl = levelFromXp(S.xp).lvl, g = todaysGate();
+  const lvl = dayLevel(), g = todaysGate();
   if(g!=='rest') (effectiveGateExercises(S.day, g, lvl)||[]).forEach((e,i)=>{
     const n = (S.exSets||{})[i]||0;
     if(n>0) logExerciseSet(g, e, n, requiredSetsFor(g, e.t, S.day, lvl));
@@ -2971,7 +2993,7 @@ function noteSession(){
 }
 // Starting one mid-day lowers today's targets, so ticked sets above the new target are trimmed to it.
 function clampTickedSets(){
-  const lvl = levelFromXp(S.xp).lvl, g = todaysGate();
+  const lvl = dayLevel(), g = todaysGate();
   if(g!=='rest') (effectiveGateExercises(S.day, g, lvl)||[]).forEach((e,i)=>{
     const mx = requiredSetsFor(g, e.t, S.day, lvl);
     if((S.exSets[i]||0) > mx){ S.exSets[i] = mx; logExerciseSet(g, e, mx, mx); }
@@ -3522,7 +3544,16 @@ function xmasCount(){
   }).length;
 }
 function xmasDoubleOn(){ return !!(S && S.doubleXpUntil && today()<=S.doubleXpUntil); }
-function xmasBonus(n){ return xmasDoubleOn() ? n : 0; }
+// Bikoiztutako zatia S.led[eguna].x-n apuntatzen da, eguna kentzean edo aldatzean berdin kentzeko.
+function xmasBonus(n, part){
+  if(!xmasDoubleOn() || !n) return 0;
+  ledPatch(S.day, {x:Object.assign({}, S.led && S.led[S.day] && S.led[S.day].x, {[part]:1})});
+  return n;
+}
+const XP_PARTS = ['gate','daily','flex','weight','sport'];
+function doubleDay(d){ return !!(S.doubleXpUntil && S.xmas && S.xmas.day && d>S.xmas.day && d<=S.doubleXpUntil); }
+// Zati bat bikoitza izan zen? Apunterik gabeko egunetan, desioaren epeak erabakitzen du.
+function partDoubled(d, l, part){ return (l && l.x) ? !!l.x[part] : doubleDay(d); }
 function xmasPerks(){
   const p = [];
   if(S.streakShield>0) p.push('🛡️ Streak shield ready');
@@ -3759,11 +3790,12 @@ function renderState(){
     if(pendAdv) advanceRotationBy(pendAdv);
 
     S.penaltyToday = false;
-    const gapBreak = (!dayActive && S.streak>0) || (fullySkippedDays>0 && S.streak>0);
+    // gap<0: gailuaren erlojua aurreratuta egon da eta zuzendu da, ez da egunik galdu.
+    const gapBreak = gap>0 && ((!dayActive && S.streak>0) || (fullySkippedDays>0 && S.streak>0));
     let brokeStreak = gapBreak;
     if(gateCleared || sportDay){ S.questOnlyStreak = 0; }
     if(questOnly){
-      if((S.questOnlyStreak||0) >= 3 && S.streak>0) brokeStreak = true;
+      if((S.questOnlyStreak||0) >= 3 && S.streak>0 && gap>0) brokeStreak = true;
       S.questOnlyStreak = (S.questOnlyStreak||0) + 1;
     }
     if(brokeStreak && S.streakShield>0){
@@ -3836,8 +3868,9 @@ function renderState(){
   const notifSupported = ('Notification' in window);
   const notifStatus = notifSupported ? Notification.permission : 'unsupported';
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-  const gateIsTrial = isTrialToday(S.day, gateId, info.lvl);
-  const trialRanks = gateIsTrial ? {now:RANK_ORDER[gateTierIndex(info.lvl)], next:RANK_ORDER[gateTierIndex(info.lvl)+1]} : null;
+  const dayLvl = dayLevel();
+  const gateIsTrial = isTrialToday(S.day, gateId, dayLvl);
+  const trialRanks = gateIsTrial ? {now:RANK_ORDER[gateTierIndex(dayLvl)], next:RANK_ORDER[gateTierIndex(dayLvl)+1]} : null;
   const gateFullXpToday = S.penaltyToday ? Math.round((gateIsTrial?120:100)/2) : (gateIsTrial?120:100);
   const gateHalfXpToday = Math.round(gateFullXpToday/2);
   let trialAlertShownThisRender = false;
@@ -3898,8 +3931,8 @@ function renderState(){
     if(trialAlertShownThisRender || gateWarningShownThisRender){ pendingEmailMigration = true; }
     else { emailOverlay.classList.add('show'); }
   }
-  const gateExercises = gateId==='rest' ? null : effectiveGateExercises(S.day, gateId, info.lvl);
-  const gateExercisesDone = gateExercises!=null && gateExercises.every((e,i)=>(S.exSets[i]||0)>=requiredSetsFor(gateId, e.t, S.day, info.lvl));
+  const gateExercises = gateId==='rest' ? null : effectiveGateExercises(S.day, gateId, dayLvl);
+  const gateExercisesDone = gateExercises!=null && gateExercises.every((e,i)=>(S.exSets[i]||0)>=requiredSetsFor(gateId, e.t, S.day, dayLvl));
   const mysteryTask = MYSTERY_QUESTS[S.mysteryCycle.order[S.mysteryCycle.pos]];
   const mobilityRoutine = FLEXIBILITY_TIERS[S.flexCycle.tier][S.flexCycle.order[S.flexCycle.pos]];
   const toeTouch = TOE_TOUCH_TIERS[gateTierIndex(info.lvl)];
@@ -3915,8 +3948,8 @@ function renderState(){
   const dailyHalfXp = Math.round(dailyFullXp/2);
   const gripAmt = S.mysteryClaimed ? Math.max(0, dailyFullXp-(S.dailyQuestXpGiven||0)) : dailyHalfXp;
   const mysteryAmt = (S.gripClaimed || S.gripHalfToday) ? Math.max(0, dailyFullXp-(S.dailyQuestXpGiven||0)-(S.gripHalfOwedXp||0)) : dailyHalfXp;
-  const gripGateEx = isGripGate ? gripGateExercises(info.lvl) : null;
-  const gripGateCleared = isGripGate && gripGateAllDone(info.lvl);
+  const gripGateEx = isGripGate ? gripGateExercises(dayLvl) : null;
+  const gripGateCleared = isGripGate && gripGateAllDone(dayLvl);
 
   app.innerHTML = `
     <div class="topbar">
@@ -4022,7 +4055,7 @@ function renderState(){
         ${gateIsTrial?(gateId==='custom'?`<div class="tier-banner">⚡ BONUS EFFORT DAY - one extra set of everything today, clear it for a +20 XP bonus</div>`:`<div class="tier-banner">⚡ TRIAL GATE - today's exercises are ${trialRanks.next}-rank, harder than your usual ${trialRanks.now}-rank ones. Clear it for a +20 XP bonus</div>`):''}
         <ul class="ex">
           ${gateExercises.map((e,i)=>{
-            const max=requiredSetsFor(gateId, e.t, S.day, info.lvl);
+            const max=requiredSetsFor(gateId, e.t, S.day, dayLvl);
             const cnt=S.exSets[i]||0;
             const done=cnt>=max;
             return `
@@ -4555,7 +4588,8 @@ function toggleEx(i){
   const gateId=todaysGate();
   const g=gateInfo(gateId);
   if(!g) return;
-  const level = levelFromXp(S.xp).lvl;
+  const level = dayLevel();
+  S.gateLvl = {d:S.day, l:level};
   const ex = effectiveGateExercises(S.day, gateId, level);
   const max=requiredSetsFor(gateId, ex[i].t, S.day, level);
   const cur=S.exSets[i]||0;
@@ -4570,7 +4604,7 @@ function toggleEx(i){
     const day=S.day, nm=ex[i].n;
     toast('Sets cleared', nm+' reset to 0/'+max+'.', {label:'Undo', fn:()=>{
       if(!S || viewOnly || S.day!==day || todaysGate()!==gateId) return;
-      const lv=levelFromXp(S.xp).lvl;
+      const lv=dayLevel();
       const ex2=effectiveGateExercises(S.day, gateId, lv);
       if(!ex2[i] || ex2[i].n!==nm || (S.exSets[i]||0)!==0) return;
       S.exSets[i]=cur; S.lastSetAt=prevAt||Date.now();
@@ -4582,7 +4616,8 @@ function toggleEx(i){
 function toggleDaily(k){ S.dailyDone[k]=!S.dailyDone[k]; save(); render(); }
 function toggleGripEx(i){
   if(viewOnly) return;
-  const level = levelFromXp(S.xp).lvl;
+  const level = dayLevel();
+  S.gateLvl = {d:S.day, l:level};
   const ex = gripGateExercises(level);
   const max = gripRequiredSetsFor(ex[i].t);
   const cur = S.gripExSets[i]||0;
@@ -4599,7 +4634,7 @@ function toggleGripEx(i){
     const day=S.day, nm=ex[i].n;
     toast('Sets cleared', nm+' reset to 0/'+max+'.', {label:'Undo', fn:()=>{
       if(!S || viewOnly || S.day!==day) return;
-      const lv=levelFromXp(S.xp).lvl;
+      const lv=dayLevel();
       const ex2=gripGateExercises(lv);
       if(!ex2[i] || ex2[i].n!==nm || (S.gripExSets[i]||0)!==0) return;
       S.gripExSets[i]=cur; S.lastSetAt=prevAt||Date.now();
@@ -4929,7 +4964,7 @@ function allChecked(){
   const gateId=todaysGate();
   const g=gateInfo(gateId);
   if(!g) return false;
-  const level = levelFromXp(S.xp).lvl;
+  const level = dayLevel();
   const ex = effectiveGateExercises(S.day, gateId, level);
   return ex.every((e,i)=>(S.exSets[i]||0)>=requiredSetsFor(gateId, e.t, S.day, level));
 }
@@ -4976,7 +5011,7 @@ function completeGate(){
   const wasHalf = !!S.gateHalfToday;
   const weakened = !!S.penaltyToday;
   const before=levelFromXp(S.xp).lvl;
-  const trial = isTrialToday(S.day, gateId, levelFromXp(S.xp).lvl);
+  const trial = isTrialToday(S.day, gateId, dayLevel());
   const gained={};
   // Topping up from a half-clear only pays out the remainder (of both XP and stat points) so
   // the day totals exactly the full Gate reward once, instead of stacking half + full.
@@ -4995,7 +5030,7 @@ function completeGate(){
   const fullXp = weakened ? Math.round(baseXp/2) : baseXp;
   const xpGain = wasHalf ? Math.max(0, fullXp-(S.gateHalfXpGiven||0)) : fullXp;
   S.xp += xpGain;
-  S.xp += xmasBonus(xpGain);
+  S.xp += xmasBonus(xpGain, 'gate');
   bumpStreak();
   noteSession();
   S.gateDoneToday=true;
@@ -5039,7 +5074,7 @@ function completeGateHalf(){
   }
   const weakened = !!S.penaltyToday;
   const before=levelFromXp(S.xp).lvl;
-  const trial = isTrialToday(S.day, gateId, levelFromXp(S.xp).lvl);
+  const trial = isTrialToday(S.day, gateId, dayLevel());
   const baseXp = trial ? 120 : 100;
   const fullXp = weakened ? Math.round(baseXp/2) : baseXp;
   const halfXp = Math.round(fullXp/2);
@@ -5053,7 +5088,7 @@ function completeGateHalf(){
   S._upStats = givenShape;
 
   S.xp += halfXp;
-  S.xp += xmasBonus(halfXp);
+  S.xp += xmasBonus(halfXp, 'gate');
   bumpStreak();
   noteSession();
   S.gateDoneToday = true;
@@ -5130,7 +5165,7 @@ function buildHistory(){
         // One line per day with the XP each part paid, from the same rules the timeline engine uses.
         const led = ledOf(d);
         const weak = !!(led && led.w);
-        const pr = dayParts(S.history[d] ? h : null, weak, led || null);
+        const pr = dayParts(S.history[d] ? h : null, weak, led || null, d);
         const xpTag = n => n ? ` (+${n} XP)` : '';
         const parts = [];
         if(h.gate==='rest') parts.push('Rest day confirmed');
@@ -5147,7 +5182,8 @@ function buildHistory(){
         if(pr.flex) parts.push('Flexibility'+xpTag(pr.flex));
         else if(h.flexDone) parts.push('Flexibility');
         let line = parts.length ? parts.join(' + ') : (h.partial ? 'Partial session, Gate not cleared' : 'Logged');
-        const dayXp = pr.total + ((led && led.p && w!=null) ? (weak?5:10) : 0);
+        const dayXp = pr.total;   // pisuarena barne dago
+        if(pr.bonus) line += ` + Double XP (+${pr.bonus} XP)`;
         if(h.manual) line += ' (logged manually)';
         if(dayXp) line += ` <b style="color:var(--gold)">= ${dayXp} XP</b>`;
         if(w!=null) line+=` &middot; Weight ${fmt(w)} kg${(led && led.p) ? ' (+'+(weak?5:10)+' XP)' : ''}`;
@@ -5268,7 +5304,7 @@ function toggleSportToday(n){
   const weakened = !!S.penaltyToday;
   const xpGain = weakened ? Math.round(SPORT_XP/2) : SPORT_XP;
   S.xp += xpGain;
-  S.xp += xmasBonus(xpGain);
+  S.xp += xmasBonus(xpGain, 'sport');
   bumpStreak();
   S.history[S.day] = Object.assign({}, S.history[S.day], {sports:[n]});
   save();
@@ -5841,13 +5877,20 @@ function commitDay(ed, w, ask){
     // otherwise so reflowTimeline() writes it from the replay.
     const known = S.led && S.led[d] && S.led[d].w!==undefined;
     const patch = {f:ed.flex?1:0, p};
+    if(S.doubleXpUntil){
+      // Aldatutako zatiak bakarrik: lehendik zegoenak bere egoera gordetzen du, berriak egunarena hartzen du.
+      const now = {gate:!!key, daily:dg>0||!!dm, flex:!!ed.flex, weight:!!p, sport:ed.sports.length>0};
+      const was = {gate:!!orig.key, daily:orig.dg>0||!!orig.dm, flex:!!orig.flex, weight:!!l0.p, sport:orig.sports.length>0};
+      patch.x = {};
+      XP_PARTS.forEach(k=>{ if(now[k] && (was[k] ? partDoubled(d, l0, k) : doubleDay(d))) patch.x[k] = 1; });
+    }
     if(!known) patch.w = (l0.w ? 1 : 0);
     ledPatch(d, patch);
   });
 
   if(S.history[d]){
     const h = S.history[d];
-    const parts = dayParts(h, !!(S.led[d] && S.led[d].w), S.led[d]);
+    const parts = dayParts(h, !!(S.led[d] && S.led[d].w), S.led[d], d);
     h.xp = parts.total; h.gateXp = parts.gate; h.dailyXp = parts.daily; h.flexXp = parts.flex;
   }
   const hasGate = !!(S.history[d] && S.history[d].gate);
@@ -5960,7 +6003,7 @@ function claimDailyPart(kind, half){
   S._upStats = halfShape;
 
   S.xp += xpGain;
-  S.xp += xmasBonus(xpGain);
+  S.xp += xmasBonus(xpGain, 'daily');
   if(half){
     S.gripHalfToday = true;
   } else {
@@ -6017,7 +6060,7 @@ function claimMobility(){
   const before=levelFromXp(S.xp).lvl;
   const xpGain = weakened ? Math.round(20/2) : 20;
   S.xp+=xpGain; S.mobilityClaimed=true;
-  S.xp += xmasBonus(xpGain);
+  S.xp += xmasBonus(xpGain, 'flex');
   ledPatch(S.day, {f:1});
   save();
   const after=levelFromXp(S.xp).lvl;
@@ -6076,7 +6119,7 @@ function logWeight(){
     const weakened = !!S.penaltyToday;
     const xpGain = weakened ? Math.round(10/2) : 10;
     S.xp+=xpGain;
-    S.xp += xmasBonus(xpGain);
+    S.xp += xmasBonus(xpGain, 'weight');
     ledPatch(S.day, {p:1});
     save(); render();
     toast('Ascension','Weight logged - +'+xpGain+' XP'+(weakened?' (weakened, halved)':''));
@@ -6111,8 +6154,9 @@ function computeAllTimeBestStreak(){
   return best;
 }
 function bumpStreak(){
-  if(S.lastActive===today()) return;
-  const y=yesterday();
+  // Orrian irekita dagoen eguna (S.day) zenbatzen da, ez erlojuarena: gauerdia pasatuta egindakoa historian ere egun horretan gordetzen da.
+  const day = S.day, y = prevDayOf(day);
+  if(S.lastActive && S.lastActive>=day) return;
   let broke = S.lastActive!=null && S.lastActive!==y && S.streak>0;
   if(broke && S.streakShield>0){
     shieldDaysPush(nextDay(S.lastActive), y);
@@ -6126,12 +6170,12 @@ function bumpStreak(){
     applyStreakPenalty();
     S.lastBreakRefundXp = S._lastPenaltyXp;
     S.lastBreakRefundStat = S._lastPenaltyStat;
-    breakLogPush({type:'gap', gapFrom:S.lastBreakGapFrom, weakDay:today(), loss:S._lastPenaltyXp||0, streakBefore:S.lastBreakStreakBefore});
-    ledPatch(today(), {w:1});
+    breakLogPush({type:'gap', gapFrom:S.lastBreakGapFrom, weakDay:day, loss:S._lastPenaltyXp||0, streakBefore:S.lastBreakStreakBefore});
+    ledPatch(day, {w:1});
     S.lastBoxStreak = 0;
   }
   S.streak = (S.lastActive===y) ? S.streak+1 : 1;
-  S.lastActive=today();
+  S.lastActive=day;
   grantBoxIfEarned();
 }
 // Shared by bumpStreak() (streak always +1 here, so at most one milestone) and
@@ -6230,7 +6274,7 @@ function tryCancelStreakBreak(d){
    claimed, p: weight XP given} and S.breakLog (exact penalty paid per break) are written going
    forward so the numbers stay exact; older days are inferred from the replay. */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-function prevDayOf(d){ return ymd(new Date(new Date(d+'T12:00:00Z').getTime()-864e5)); }
+function prevDayOf(d){ return shiftDay(d, -1); }
 // Ezkutuak babestutako egunak (S.shieldDays): denbora-lerroak ez du hor bolada hausten.
 function shieldRange(from, to){ const a = []; for(let d=from; d<=to; d=nextDay(d)) a.push(d); return a; }
 function shieldDaysPush(from, to){ S.shieldDays = (S.shieldDays||[]).concat(shieldRange(from, to)); }
@@ -6338,7 +6382,7 @@ function dqXp(dg, dm, weak){
   return dg>=1 ? first : (dg>0 ? Math.round(first/2) : 0);
 }
 // What one day earned. Each part is rounded the way the live award functions round it.
-function dayParts(h, weak, l){
+function dayParts(h, weak, l, d){
   const p = {gate:0, daily:0, flex:0, weight:0, sport:0};
   if(daySports(h).length) p.sport = weak ? Math.round(SPORT_XP/2) : SPORT_XP;
   if(h && h.gate && h.gate!=='rest'){
@@ -6350,7 +6394,8 @@ function dayParts(h, weak, l){
   else if(h && h.dailyDone) p.daily = weak ? 15 : 30;
   if(l && l.f) p.flex = weak ? 10 : 20;
   if(l && l.p) p.weight = weak ? 5 : 10;
-  p.total = p.gate + p.daily + p.flex + p.weight + p.sport;
+  p.bonus = d ? XP_PARTS.reduce((a,k)=>a+(partDoubled(d, l, k) ? p[k] : 0), 0) : 0;
+  p.total = p.gate + p.daily + p.flex + p.weight + p.sport + p.bonus;
   return p;
 }
 function breakKey(b){ return b.type+'|'+(b.type==='gap' ? b.gapFrom : b.weakDay); }
@@ -6368,12 +6413,16 @@ function reflowTimeline(mutate){
   (S.breakLog||[]).forEach(b=>{ if(b.type==='gap' && b.gapFrom && b.weakDay) hints[b.gapFrom] = b.weakDay; });
   inferShieldDays(T, hints);
   const oldSim = simulateTimeline(S.history, T, hints, S.shieldDays);
-  const realFlags = {}, earnedBy = {};
+  // Lehendik zeuden etenek beren eguna gordetzen dute: aldaketak berak sortutako S.led sarrera ez da
+  // aplikazioa egun hartan ireki zenaren froga.
+  oldSim.breaks.forEach(b=>{ if(b.type==='gap' && !hints[b.gapFrom]) hints[b.gapFrom] = b.weakDay; });
+  const realFlags = {}, earnedBy = {}, realWeak = {};
   let real = 0;
   earningDays().forEach(d=>{
     const h = S.history[d];
     realFlags[d] = dayFlagsReal(d, h);
-    earnedBy[d] = dayParts(h, dayWeakReal(d, h, oldSim), realFlags[d]).total;
+    realWeak[d] = !!dayWeakReal(d, h, oldSim);
+    earnedBy[d] = dayParts(h, realWeak[d], realFlags[d], d).total;
     real += earnedBy[d];
   });
   // What each existing break cost, and how much XP there was just before each day: walk the log
@@ -6416,17 +6465,19 @@ function reflowTimeline(mutate){
   mutate();
 
   const newSim = simulateTimeline(S.history, T, hints, S.shieldDays);
+  // Aurretik zegoen egun batek benetan ordaindu zena gordetzen du, aldaketak berak egoera aldatzen ez badio.
+  // Bestela, motorraren aurreko egun zaharrek (S.led gabe) XPa galtzen zuten beste edozein egun editatzean.
+  const weakAfter = d => (realWeak[d]!==undefined && newSim.weak.has(d)===oldSim.weak.has(d)) ? realWeak[d] : newSim.weak.has(d);
   const newKeys = earningDays();
   let nw = 0;
   const flips = [];
   newKeys.forEach(d=>{
     const h = S.history[d];
     const fl = (S.led && S.led[d] && S.led[d].w!==undefined) ? S.led[d] : (realFlags[d]!==undefined ? realFlags[d] : dayFlagsReal(d, h));
-    const wn = newSim.weak.has(d);
-    newEarnedBy[d] = dayParts(h, wn, fl).total;
+    newEarnedBy[d] = dayParts(h, weakAfter(d), fl, d).total;
     nw += newEarnedBy[d];
   });
-  const weakNewToday = newSim.weak.has(T);
+  const weakNewToday = newSim.weak.has(T)===oldSim.weak.has(T) ? weakRealToday : newSim.weak.has(T);
   let extraNew = extraReal;
   if(extraReal){
     if(weakNewToday && !weakRealToday) extraNew = Math.round(extraReal/2);
@@ -6441,8 +6492,8 @@ function reflowTimeline(mutate){
   // otherwise only the difference (an account whose history predates the current rules).
   const consistent = (oldSim.streak===streak0);
   S.streak = consistent ? newSim.streak : Math.max(0, streak0 + newSim.streak - oldSim.streak);
-  if(newSim.lastActive && (!S.lastActive || newSim.lastActive > S.lastActive || consistent)) S.lastActive = newSim.lastActive;
-  if(consistent) S.questOnlyStreak = newSim.qos;
+  if(newSim.lastActive && newSim.lastActive!==oldSim.lastActive && (!S.lastActive || newSim.lastActive > S.lastActive || consistent)) S.lastActive = newSim.lastActive;
+  if(consistent && newSim.qos!==oldSim.qos) S.questOnlyStreak = newSim.qos;
   S.penaltyToday = weakNewToday;
 
   // Today's own partial state follows the weakened flip.
@@ -6480,7 +6531,7 @@ function reflowTimeline(mutate){
     const h = S.history[d];
     const fl = (S.led[d] && S.led[d].w!==undefined) ? S.led[d] : (realFlags[d]!==undefined ? realFlags[d] : dayFlagsReal(d, h));
     const before = h ? dayWeakReal(d, h, oldSim) : (d===T ? weakRealToday : false);
-    const after = newSim.weak.has(d);
+    const after = d===T && !h ? weakNewToday : weakAfter(d);
     if(before!==after) flipped.push({day:d, now:after});
     S.led[d] = Object.assign({}, S.led[d], {w:after?1:0, f:(fl&&fl.f)?1:0, p:(fl&&fl.p)?1:0});
   });
@@ -6500,7 +6551,14 @@ function reflowTimeline(mutate){
 // Walking the rotation / deload counters the same way the day rollover does for a cleared Gate.
 function advanceRotationBy(n){
   if(n<0){
-    if(!activeRoutine()) for(let i=0;i<-n;i++) S.cycleIndex = (S.cycleIndex - 1 + activeCycle().length) % activeCycle().length;
+    for(let i=0;i<-n;i++){
+      const r = activeRoutine();
+      if(!r){ S.cycleIndex = (S.cycleIndex - 1 + activeCycle().length) % activeCycle().length; continue; }
+      // Aurreranzko urratsaren alderantzizkoa. Errutinaren hasieran ez dago atzera egiteko ezer.
+      const len = Math.max(1, (r.days||[]).length), slot = S.customTrainingSlot||0;
+      if(slot>0){ S.customTrainingSlot = slot - 1; S.customDayPointer = ((S.customDayPointer||0) - 1 + len) % len; }
+      else if(S.customDayPointer || Object.values(S.history||{}).some(h=>h && h.gate==='custom')) S.customTrainingSlot = r.restCycle||6;
+    }
     return;
   }
   for(let i=0;i<n;i++){
@@ -6561,6 +6619,8 @@ function clearWeakenedManually(){
   if(!S.penaltyToday) return;
   if(!confirm("Only use this if your streak broke because you forgot to log a training day AND you've already backfilled that exact day via Progress > Log a past workout. This is NOT for \"I trained extra today to make up for it\" - extra training today doesn't undo a break, only backfilling the specific missed day does. If that's not your situation, cancel here - the penalty is intentional and lifts on its own tomorrow.\n\nClear the Weakened penalty now?")) return;
   S.penaltyToday = false;
+  // Gaur oraindik ezer irabazi ez bada, erregistroak ere eguna osorik ordaintzen dela jakin behar du.
+  if(!earningDays().includes(S.day)) ledPatch(S.day, {w:0});
   save(); render();
   toast('Weakened cleared', 'Back to normal XP and grip reps for the rest of today.');
 }
@@ -6865,7 +6925,8 @@ function startGame(){
     history:{}, weightLog:{},
     username: myUsername||'', isAdmin:false
   };
-  myIsAdmin = false;
+  Object.assign(S, keptFlags);
+  myIsAdmin = !!S.isAdmin;
   save(); render();
   setTimeout(maybeAutoTour, 1200);
   toast('System online','Welcome, '+name+'. Let the ascension begin.');
@@ -6874,6 +6935,7 @@ function hardReset(){
   if(viewOnly) return;
   if(confirm('Erase all progress and awaken again?')){
     if(currentUid) store.del(cloudKey(currentUid));
+    keptFlags = {}; if(S) copyFlags(S, keptFlags);
     S=null; render();
   }
 }
@@ -6913,7 +6975,8 @@ function handleImportFile(input){
     // Admin-only flags always come from the live account, never the file - the Firestore rules
     // reject any owner write that changes them, so a mismatched backup would make every save fail.
     ['isAdmin','banned','emailGateExempt'].forEach(k=>{
-      if(S && S[k]!==undefined) parsed[k] = S[k]; else delete parsed[k];
+      const live = S || keptFlags;
+      if(live[k]!==undefined) parsed[k] = live[k]; else delete parsed[k];
     });
     S = parsed;
     save();
@@ -6956,7 +7019,16 @@ function startAuthListener(){
   window.fb.onAuthStateChanged(window.fb.auth, onAuthReady);
 }
 if(window.fb){ startAuthListener(); }
-else { window.addEventListener('fbready', startAuthListener); }
+else {
+  window.addEventListener('fbready', startAuthListener);
+  // Firebase-ren kodea kargatzen ez bada (konexiorik gabeko lehen irekiera), ez utzi pantaila hutsik.
+  setTimeout(()=>{ if(!window.fb) app.innerHTML = `
+    <section class="win" style="margin-top:40px;text-align:center">
+      <h1 class="title-xl">Could not load your progress</h1>
+      <p style="color:var(--muted);font-size:14px;margin:10px 0 14px">Your progress is safe. Check your connection and try again.</p>
+      <button class="btn" onclick="location.reload()">Try again</button>
+    </section>`; }, 12000);
+}
 </script>
 </body>
 </html>
