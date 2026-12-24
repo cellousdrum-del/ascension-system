@@ -35,7 +35,7 @@ If you are here to build a **new, separate app** from this one, read "Building y
 Core flow:
 
 - **State.** One global object `S` holds everything for the logged-in user: xp, stats, streak, today's checkmarks, history, routines and so on.
-- **Storage.** `S` is stored as one Firestore doc, `users/{uid}`. `save()` debounces `pushCloud()`, which `setDoc`s the whole of `S`. No other per-user storage exists.
+- **Storage.** `S` is stored as one Firestore doc, `users/{uid}`. `save()` debounces `pushCloud()`, which writes the whole of `S` through `flushCloud()` (see "Sync between devices"). No other per-user storage exists.
 - **Login.** `onAuthReady(user)` loads that doc into `S`. `S === null` means the user hasn't done onboarding yet, so `renderOnboarding()` / `startGame()` builds the first `S`. Accounts created after `EMAIL_VERIFICATION_CUTOFF_MS` must verify their email first, unless the doc has `emailGateExempt: true`.
 - **Rendering.** `render()` rebuilds `app.innerHTML` from `S` in one big template literal, switched by `currentTab` (`home`, `progress`, `routine`, `social`, `avatar`, `account`). Every user action follows the same pattern: mutate `S` → `save()` → `render()`. Escape any user text with `esc()`.
 - **Migrations.** The top of `render()` fills defaults for fields added later (`if(S.x===undefined) S.x = ...`). New fields need a default there, in `startGame()`'s initial object and, if per-day, in the day-rollover reset.
@@ -205,3 +205,11 @@ This repo is meant as a **reference and starting point**. It is not a template t
 
 ## Christmas challenge (2026-12-17)
 - `XMAS` block above `render()`. 8 training days (Gate or sport, rest days excluded) between 2026-12-17 and 2027-01-06 unlock one wish: 500 XP, a one-use streak shield (`S.streakShield`), double XP for 7 days (`S.doubleXpUntil`, added by `xmasBonus()` on every live XP award) or a feature request. State in `S.xmas` {seen, wish, day, text}. The card can be claimed until 2027-01-13. The private mailer repo (`olantzero.mjs`) emails the owner each wish. The shield and double XP stay in the code after the season.
+
+## Sync between devices (2026-12-24)
+- Never `setDoc` the user doc directly. `flushCloud()` writes in a transaction and only if the server content is the one this device started from (`sync.known`, content signatures, no extra field in the doc). Loading no longer pushes.
+- With no user change on this device (`sync.user`, changes made inside `render()` do not count) the server version is adopted, live too. If both sides changed, `showSyncConflict()` asks, and the discarded copy stays in localStorage `ascension_conflict_<uid>`.
+- Unsent changes live in localStorage `ascension_pending_<uid>` until the server confirms them. A failed first read shows `renderLoadRetry()`, never the onboarding.
+- A day one ahead of `today()` (another device's clock or time zone) is not rolled back.
+- `recordedWeakDay()` makes the timeline engine use the day a break was really paid (`S.breakLog`, then `S.led`).
+- Another account's data goes through `safeState()` before an admin dive. `streakOk()` in the rules only accepts a number, or the value already stored.

@@ -30,15 +30,24 @@ service cloud.firestore {
         || (resource != null && request.resource.data.username == resource.data.get('username', null));
     }
 
+    // Bolada zenbakia izan behar da (edo aldatu gabe geratu): beste erabiltzaileen zerrendetan agertzen da.
+    // Lehendik dagoen balioa beti onartzen da, kontu zaharrak kanpoan ez uzteko.
+    function streakOk() {
+      return !('streak' in request.resource.data)
+        || request.resource.data.streak is number
+        || request.resource.data.streak == null
+        || (resource != null && request.resource.data.streak == resource.data.get('streak', null));
+    }
+
     match /users/{uid} {
       allow read: if true;
       allow create: if request.auth != null && request.auth.uid == uid
         && request.resource.data.get('isAdmin', false) == false
         && request.resource.data.get('banned', false) == false
         && request.resource.data.get('emailGateExempt', false) == false
-        && usernameOk();
+        && usernameOk() && streakOk();
       allow update: if request.auth != null &&
-        ((request.auth.uid == uid && keepsPrivilegedFlags() && usernameOk()) || isAdmin());
+        ((request.auth.uid == uid && keepsPrivilegedFlags() && usernameOk() && streakOk()) || isAdmin());
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 

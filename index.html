@@ -704,7 +704,8 @@
   import {
     initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
     doc, getDoc, setDoc, deleteDoc, collection, query, where, getDocs,
-    addDoc, onSnapshot, orderBy, limit, serverTimestamp
+    addDoc, onSnapshot, orderBy, limit, serverTimestamp,
+    runTransaction, waitForPendingWrites, getDocFromServer
   } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -732,7 +733,8 @@
     onAuthStateChanged, signOut, sendPasswordResetEmail, updatePassword, verifyBeforeUpdateEmail,
     reauthenticateWithCredential, EmailAuthProvider, sendEmailVerification, reload,
     doc, getDoc, setDoc, deleteDoc, collection, query, where, getDocs,
-    addDoc, onSnapshot, orderBy, limit, serverTimestamp
+    addDoc, onSnapshot, orderBy, limit, serverTimestamp,
+    runTransaction, waitForPendingWrites, getDocFromServer
   };
   window.dispatchEvent(new Event('fbready'));
 </script>
@@ -1789,7 +1791,7 @@ let syncWatchUnsub = null;
 function updateConnBadge(){
   const el = document.getElementById('connBadge');
   if(!el) return;
-  if(connectionState.pendingWrites){
+  if(connectionState.pendingWrites || (sync.dirty && connectionState.online && !connectionState.fromCache)){
     el.className = 'conn-badge syncing'; el.textContent = '⟳ Syncing changes'; el.style.display = '';
   } else if(!connectionState.online || connectionState.fromCache){
     el.className = 'conn-badge offline'; el.textContent = '⚠ Offline - saved locally'; el.style.display = '';
@@ -1797,7 +1799,7 @@ function updateConnBadge(){
     el.style.display = 'none';
   }
 }
-window.addEventListener('online', ()=>{ connectionState.online = true; updateConnBadge(); });
+window.addEventListener('online', ()=>{ connectionState.online = true; updateConnBadge(); if(sync.dirty) pushCloud(300); });
 window.addEventListener('offline', ()=>{ connectionState.online = false; updateConnBadge(); });
 
 if('serviceWorker' in navigator){
@@ -1834,6 +1836,7 @@ function startSyncWatcher(){
     }
     if(d && S && !viewOnly && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites){
       ['isAdmin','banned','emailGateExempt'].forEach(k=>{ if(d[k]!==undefined) S[k]=d[k]; else delete S[k]; });
+      onServerState(d);
     }
   }, ()=>{});
 }
@@ -1857,19 +1860,157 @@ function loadLocalCloud(uid){
   if(raw){ try{ return JSON.parse(raw); }catch(e){} }
   return null;
 }
+/* Sinkronizazioa. Zerbitzariko dokumentua ez da inoiz itsu-itsuan gainidazten: gailu bakoitzak badaki
+   zein bertsiotatik abiatu den (sync.known, edukiaren sinadurak) eta transakzio batek bertsio horren
+   gainean bakarrik idazten du. Bestela, gailu honetan erabiltzaileak ezer aldatu ez badu, zerbitzarikoa
+   hartzen da, eta bi aldeetan aldaketak badaude, erabiltzaileak aukeratzen du. Dokumentuan ez da eremu
+   berririk behar. Bidali gabekoa localStorage-n gordetzen da zerbitzariak baieztatu arte. */
+const FLAG_KEYS = ['isAdmin','banned','emailGateExempt'];
+function newSync(uid){ return {uid:uid||null, known:[], past:[], dirty:false, user:false, ver:0, pushing:false, conflict:false, seen:null}; }
+let sync = newSync();
+let rendering = false;   // render() barruko gordeketa automatikoak ez dira erabiltzailearen aldaketak
 let pushTimer;
-function pushCloud(){
-  if(!currentUid || viewOnly) return;
-  const uidSnapshot = currentUid;
-  const dataSnapshot = S;
-  clearTimeout(pushTimer);
-  pushTimer = setTimeout(()=>{
-    if(!dataSnapshot) return;
-    window.fb.setDoc(window.fb.doc(window.fb.db,'users',uidSnapshot), dataSnapshot).catch(()=>{});
-  }, 1500);
+function canonJson(v){
+  if(Array.isArray(v)) return '['+v.map(canonJson).join(',')+']';
+  if(v && typeof v==='object') return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canonJson(v[k])).join(',')+'}';
+  const j = JSON.stringify(v);
+  return j===undefined ? 'null' : j;
 }
+function stateSig(d){
+  const o = Object.assign({}, d); FLAG_KEYS.forEach(k=>delete o[k]);
+  const c = canonJson(o);
+  return hashStr(c,31)+'-'+hashStr(c,65599)+'-'+c.length;
+}
+function copyFlags(from, to){ FLAG_KEYS.forEach(k=>{ if(from[k]!==undefined) to[k]=from[k]; else delete to[k]; }); }
+function pendKey(uid){ return 'ascension_pending_'+uid; }
+function readPend(uid){
+  try{ const p = JSON.parse(store.get(pendKey(uid))||'null'); return (p && p.data && Array.isArray(p.known)) ? p : null; }catch(e){ return null; }
+}
+function writePend(){
+  const live = viewOnly ? ownS : S;
+  if(sync.uid && live) store.set(pendKey(sync.uid), JSON.stringify({known:sync.known, user:sync.user, data:live}));
+}
+function pushCloud(delay){
+  if(!sync.uid) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(flushCloud, delay===undefined ? 1500 : delay);
+}
+async function flushCloud(){
+  const y = sync, live = viewOnly ? ownS : S;
+  if(!y.uid || !live || !y.dirty || y.pushing || y.conflict || navigator.onLine===false) return;
+  clearTimeout(pushTimer);
+  const data = cloneState(live), sig = stateSig(data), ver = y.ver;
+  const ref = window.fb.doc(window.fb.db,'users',y.uid);
+  y.pushing = true; y.seen = null;
+  let ok = false, remote = null, retry = true;
+  try{
+    // Bertsio zaharrak Firestoreren ilaran utzitako idazketak lehenengo.
+    await window.fb.waitForPendingWrites(window.fb.db);
+    // Baieztapena galtzen bada ere, bidalitakoa gailu honena dela jakiteko.
+    y.known = y.known.filter(k=>k!==sig).concat(sig);
+    if(sync===y) writePend();
+    remote = await window.fb.runTransaction(window.fb.db, async tx=>{
+      const snap = await tx.get(ref);
+      if(snap.exists()){
+        const cur = snap.data(), cs = stateSig(cur);
+        if(cs===sig) return null;
+        if(!y.known.includes(cs)) return cur;
+        copyFlags(cur, data);
+      }
+      tx.set(ref, data);
+      return null;
+    });
+    ok = !remote;
+  }catch(e){ retry = !/permission-denied|invalid-argument/.test((e && e.code)||''); }
+  y.pushing = false;
+  if(sync!==y) return;
+  if(ok){
+    y.past = y.past.concat(y.known.filter(k=>k!==sig)).slice(-20);
+    y.known = [sig];
+    if(y.ver===ver){ y.dirty = false; y.user = false; store.del(pendKey(y.uid)); }
+    else { writePend(); pushCloud(); }
+  } else if(remote && !viewOnly){
+    if(y.user) showSyncConflict(remote); else adoptRemote(remote);
+  } else if(retry) pushCloud(30000);
+  updateConnBadge();
+  if(y.seen && !y.conflict){ const d = y.seen; y.seen = null; onServerState(d); }
+}
+// Zerbitzariak baieztatutako egoera iritsi da (entzulea).
+async function onServerState(d){
+  const y = sync;
+  if(!y.uid || viewOnly || !S) return;
+  if(y.pushing || y.conflict){ y.seen = d; return; }
+  if(y.dirty){ pushCloud(300); return; }   // transakzioak erabakiko du
+  const sig = stateSig(d);
+  if(y.known.includes(sig)) return;
+  if(y.past.includes(sig)){
+    // Gure idazketaren aurreko egoera berandu iritsi da, edo benetan atzera egin da: zerbitzariari galdetu.
+    try{
+      const snap = await window.fb.getDocFromServer(window.fb.doc(window.fb.db,'users',y.uid));
+      if(!snap.exists() || sync!==y || viewOnly || y.dirty || y.pushing || y.conflict) return;
+      d = snap.data();
+      if(y.known.includes(stateSig(d))) return;
+    }catch(e){ return; }
+  }
+  adoptRemote(d);
+}
+function adoptRemote(d){
+  clearTimeout(pushTimer);
+  S = cloneState(d);
+  sync.known = [stateSig(d)]; sync.past = []; sync.dirty = false; sync.user = false; sync.seen = null;
+  store.del(pendKey(sync.uid));
+  render(); updateConnBadge();
+}
+function showSyncConflict(remote){
+  const y = sync;
+  if(y.conflict) return;
+  y.conflict = true;
+  const line = d=>'Level '+levelFromXp(Number(d.xp)||0).lvl+', '+(Number(d.xp)||0)+' XP, streak '+(Number(d.streak)||0)+', last used '+esc(d.day||'?');
+  const el = document.createElement('div');
+  el.id = 'syncConflict';
+  el.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(5,7,15,.94);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto';
+  el.innerHTML = `<section class="win" role="dialog" aria-modal="true" aria-label="Two versions of your progress" style="max-width:420px;width:100%">
+      <h1 class="title-xl" style="font-size:20px">Two versions of your progress</h1>
+      <p style="color:var(--muted);font-size:14px;margin:10px 0">You made changes here while another device saved newer progress. Choose which one to keep. The other stays stored on this device.</p>
+      <p style="font-size:13px;margin:0 0 4px"><b>Cloud</b><br>${line(remote)}</p>
+      <button class="btn">Keep the cloud version</button>
+      <p style="font-size:13px;margin:16px 0 4px"><b>This device</b><br>${line(S)}</p>
+      <button class="btn ghost">Keep this device's version</button>
+    </section>`;
+  const done = keepCloud=>{
+    if(sync!==y){ el.remove(); return; }
+    store.set('ascension_conflict_'+y.uid, JSON.stringify(keepCloud ? S : remote));
+    y.conflict = false; el.remove();
+    if(keepCloud) adoptRemote(y.seen || remote);
+    else { y.known = [stateSig(remote)]; y.seen = null; writePend(); pushCloud(0); }
+  };
+  const btns = el.querySelectorAll('button');
+  btns[0].addEventListener('click', ()=>done(true));
+  btns[1].addEventListener('click', ()=>done(false));
+  document.body.appendChild(el);
+}
+function renderLoadRetry(){
+  app.classList.remove('view-only');
+  app.innerHTML = `
+    <section class="win" style="margin-top:40px;text-align:center">
+      <h1 class="title-xl">Could not load your progress</h1>
+      <p style="color:var(--muted);font-size:14px;margin:10px 0 14px">Your progress is safe. Check your connection and try again.</p>
+      <button class="btn" onclick="retryLoad()">Try again</button>
+      <button class="reset" style="margin-top:14px" onclick="doLogout()">Log out</button>
+    </section>`;
+  window.addEventListener('online', retryLoad, {once:true});
+}
+function retryLoad(){
+  window.removeEventListener('online', retryLoad);
+  const u = window.fb.auth.currentUser;
+  if(u && !S){ app.innerHTML = '<p class="note" style="text-align:center;margin-top:40px">Loading...</p>'; onAuthReady(u); }
+}
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushCloud(); });
 function save(){
-  if(viewOnly) return;
+  if(viewOnly || !S || !sync.uid) return;
+  sync.dirty = true; sync.ver++;
+  if(!rendering) sync.user = true;
+  writePend();
   pushCloud();
 }
 function ymd(d){ const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${day}`; }
@@ -1902,11 +2043,21 @@ async function onAuthReady(user){
   if(user){
     currentUid = user.uid;
     const createdAt = (user.metadata && user.metadata.creationTime) ? Date.parse(user.metadata.creationTime) : 0;
-    let data = null;
-    try{
-      const snap = await window.fb.getDoc(window.fb.doc(window.fb.db,'users',currentUid));
-      if(snap.exists()) data = snap.data();
-    }catch(e){}
+    let data = null, snap = null;
+    try{ snap = await window.fb.getDoc(window.fb.doc(window.fb.db,'users',user.uid)); }catch(e){}
+    if(currentUid!==user.uid) return;
+    const fromServer = !!snap && !snap.metadata.fromCache;
+    if(snap && snap.exists()) data = snap.data();
+    let known = data ? [stateSig(data)] : [];
+    // Azken aldiz bidali gabe geratutakoa. Aldaketa automatikoak baino ez badira eta zerbitzarian
+    // beste bertsio bat badago, zerbitzarikoa da ona.
+    let pend = readPend(user.uid);
+    if(pend && data && fromServer && !snap.metadata.hasPendingWrites
+      && (stateSig(pend.data)===known[0] || (!pend.user && !pend.known.includes(known[0])))){ store.del(pendKey(user.uid)); pend = null; }
+    if(pend){ if(data) copyFlags(data, pend.data); data = pend.data; known = pend.known; }
+    // Irakurketa-errorea ez da "dokumenturik ez": ezin da ez onboarding-a erakutsi ez kopia zaharrik igo.
+    if(!data && !fromServer){ renderLoadRetry(); return; }
+    const fresh = !data;
     // emailGateExempt is a manual, admin-set escape hatch for accounts created directly (not
     // through the public signup form) that are never going to verify a real email on purpose -
     // e.g. a family member's account set up by someone else, meant to log in by username forever.
@@ -1932,7 +2083,10 @@ async function onAuthReady(user){
     myIsAdmin = !!(data && data.isAdmin);
     pendingImport = null;
     S = data;
-    if(S){ pushCloud(); }
+    sync = newSync(user.uid);
+    sync.known = known;
+    if(S && pend){ sync.dirty = true; sync.user = !!pend.user; pushCloud(); }
+    else if(S && fresh) save();   // dokumenturik gabeko kontua: gailuko kopia edo inportatutakoa igo
     // Keep a copy of a real (non-synthetic) email in a separate, admin-read-only collection -
     // the public users/{uid} doc can't hold it (fully public read, powers the leaderboard), and
     // there's no client-side way to read another account's Auth email otherwise. Safe to write
@@ -1955,6 +2109,7 @@ async function onAuthReady(user){
     stopRequestWatcher();
     stopDmUnreadWatcher();
     stopSyncWatcher();
+    sync = newSync(); document.getElementById('syncConflict')?.remove();
     currentUid = null; S = null; ownS = null; myUsername = null; myIsAdmin = false;
     dmWith = null; dmMsgs = []; friendsList = []; incomingRequests = []; allHunters = null;
     friendUids = new Set(); outgoingPendingUids = new Set(); incomingPendingUids = new Set();
@@ -2034,6 +2189,7 @@ async function checkVerified(){
 }
 async function doLogout(){
   if(!confirm('Log out?')) return;
+  if(sync.dirty) await Promise.race([flushCloud(), new Promise(ok=>setTimeout(ok,4000))]);
   try{ await window.fb.signOut(window.fb.auth); }catch(e){}
 }
 async function doForgotPassword(){
@@ -2145,6 +2301,13 @@ function setEmailOverlay(notice){
    a no-op while viewOnly, and viewGuard() blocks every click that would change something. A
    listener on their doc refreshes the view live. */
 function cloneState(d){ return JSON.parse(JSON.stringify(d)); }
+// Beste kontu baten datuak: HTML edo inline JS apur dezaketen karaktereak antzekoekin ordezkatu, gakoetan ere.
+function safeState(v){
+  if(typeof v==='string') return v.replace(/[<>"'`\\]/g, c=>({'<':'‹','>':'›','"':'”',"'":'’','`':'’','\\':'＼'}[c])).replace(/&(?=[#\w])/g,'＆');
+  if(Array.isArray(v)) return v.map(safeState);
+  if(v && typeof v==='object'){ const o = {}; Object.keys(v).forEach(k=>{ o[safeState(k)] = safeState(v[k]); }); return o; }
+  return v;
+}
 function stopAllWatchers(){
   closeDayEditor(true);
   stopChatListener(); stopDmListener();
@@ -2182,7 +2345,7 @@ async function viewProfile(username){
       viewerIsAdmin = myIsAdmin;
     }
     resetViewUi();
-    S = cloneState(data);
+    S = safeState(cloneState(data));
     viewRaw = JSON.stringify(data);
     viewSyncedAt = Date.now();
     currentUid = uid;
@@ -2231,7 +2394,7 @@ function liveRefreshView(d){
   if(!viewOnly) return;
   const y = window.scrollY;
   const opens = Array.from(app.querySelectorAll('details')).map(x=>x.open);
-  S = cloneState(d);
+  S = safeState(cloneState(d));
   render();
   const ds = app.querySelectorAll('details');
   if(ds.length===opens.length) ds.forEach((x,i)=>{ x.open = opens[i]; });
@@ -2273,8 +2436,8 @@ async function loadAdminList(){
     const rows = [];
     snap.forEach(d=>{
       const u = d.data();
-      const info = levelFromXp(u.xp||0);
-      rows.push({uid:d.id, username:u.username||d.id, lvl:info.lvl, streak:u.streak||0, banned:!!u.banned});
+      const info = levelFromXp(Number(u.xp)||0);
+      rows.push({uid:d.id, username:String(u.username||d.id), lvl:info.lvl, streak:Number(u.streak)||0, banned:!!u.banned});
     });
     rows.sort((a,b)=>a.username.localeCompare(b.username));
     el.innerHTML = rows.map(r=>`
@@ -2361,8 +2524,8 @@ async function loadFriendsData(){
     const byUid = {};
     usersSnap.forEach(d=>{
       const u = d.data();
-      const lvl = levelFromXp(u.xp||0).lvl;
-      byUid[d.id] = { uid:d.id, username:u.username||'', banned:!!u.banned, trainedDays: Object.keys(u.history||{}).length, streak: u.streak||0, level: lvl, rank: rankFor(lvl).r };
+      const lvl = levelFromXp(Number(u.xp)||0).lvl;
+      byUid[d.id] = { uid:d.id, username:String(u.username||''), banned:!!u.banned, trainedDays: Object.keys(u.history||{}).length, streak: Number(u.streak)||0, level: lvl, rank: rankFor(lvl).r };
     });
     const stats = accepted.map(f=>Object.assign({ trainedDays: 0, streak: 0, level: 1, rank: 'E' }, byUid[f.uid]||{}, f));
     stats.sort((a,b)=>a.username.localeCompare(b.username));
@@ -2792,10 +2955,10 @@ function exerciseLogHtml(d){
   e.x.forEach(x=>{ (groups[x.g]=groups[x.g]||[]).push(x); });
   const rows = Object.keys(groups).map(g=>
     `<div style="margin-top:6px;font-size:11px;letter-spacing:.08em;color:var(--cyan-soft)">${esc(names[g]||g).toUpperCase()}</div>` +
-    groups[g].map(x=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)"><span>${esc(x.n)}</span><span style="white-space:nowrap">${x.s}/${x.r} sets</span></div>`).join('')
+    groups[g].map(x=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)"><span>${esc(x.n)}</span><span style="white-space:nowrap">${esc(x.s)}/${esc(x.r)} sets</span></div>`).join('')
   ).join('');
   const total = e.x.reduce((a,x)=>a+x.s, 0);
-  return `<details ${logOpen.has(d)?'open':''} ontoggle="toggleLogDay(${jsq(d)},this.open)" style="margin:0 0 10px 0"><summary style="font-size:12px;color:var(--muted);cursor:pointer">${e.x.length} exercise${e.x.length===1?'':'s'}, ${total} sets</summary>${rows}</details>`;
+  return `<details ${logOpen.has(d)?'open':''} ontoggle="toggleLogDay(${jsq(d)},this.open)" style="margin:0 0 10px 0"><summary style="font-size:12px;color:var(--muted);cursor:pointer">${e.x.length} exercise${e.x.length===1?'':'s'}, ${esc(total)} sets</summary>${rows}</details>`;
 }
 
 // ---- Deload ----
@@ -2911,7 +3074,7 @@ function upcomingSessions(){
 function planCard(){
   const seq = upcomingSessions();
   const chips = seq.map((s,i)=>`<div style="flex:1 1 52px;min-width:52px;text-align:center;padding:8px 4px;border:1px solid ${i===0?'var(--cyan)':'rgba(77,163,255,.3)'};border-radius:4px;${i===0?'background:rgba(77,163,255,.1)':''}">
-      <div style="font-size:16px">${s.icon||''}</div>
+      <div style="font-size:16px">${esc(s.icon||'')}</div>
       <div style="font-size:9px;letter-spacing:.06em;margin-top:2px">${esc(String(s.label)).toUpperCase().slice(0,9)}</div>
       <div style="font-size:9px;color:var(--muted);margin-top:2px">${i===0 ? (S.gateDoneToday ? 'DONE' : 'TODAY') : (i===1 ? 'NEXT' : 'THEN')}</div></div>`).join('');
   const left = S.deload ? (S.deload.left||0) : 0, n = S.sessionsSinceDeload||0;
@@ -3420,6 +3583,11 @@ function xmasWish(k){
 }
 
 function render(){
+  const prev = rendering;
+  rendering = true;
+  try{ renderState(); } finally{ rendering = prev; }
+}
+function renderState(){
   const vb = document.getElementById('viewBar');
   renderViewBar();
   app.classList.toggle('view-only', !!viewOnly);
@@ -3558,7 +3726,8 @@ function render(){
     if(S.absDay && S.cycleIndex===6) S.cycleIndex = 7;
     save();
   }
-  if(S.day !== today()){
+  // Ordu-eremu edo erloju desberdineko beste gailu batek biharko eguna ireki badu, ez itzuli atzera.
+  if(S.day !== today() && S.day !== nextDay(today())){
     // How many real calendar days passed since we last saw you, not just "before vs after" -
     // otherwise clearing the Gate once and then never reopening the app again would freeze your
     // streak forever, since only the single last-tracked day's completion was ever checked.
@@ -3786,7 +3955,7 @@ function render(){
         <div class="rank xp-ring" style="--p:${pct};border:1.5px solid ${RANK_COLORS[rk.r]};color:${RANK_COLORS[rk.r]};text-shadow:0 0 14px rgba(${RANK_RGB[rk.r]},0.6);box-shadow:0 0 18px rgba(${RANK_RGB[rk.r]},0.18);background:rgba(${RANK_RGB[rk.r]},0.06)">${rk.r}<small>${rk.lbl.toUpperCase()}</small></div>
       </div>
       <div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="bar-meta"><span>${info.maxed?'MAX LEVEL - ASCENSION COMPLETE':'XP '+info.into+' / '+info.need}</span><span>${pct}%</span></div>
+      <div class="bar-meta"><span>${info.maxed?'MAX LEVEL - ASCENSION COMPLETE':'XP '+esc(info.into)+' / '+info.need}</span><span>${pct}%</span></div>
 
       <div class="stats">
         ${statBox('Strength',S.stats.str,'str')}
@@ -3841,7 +4010,7 @@ function render(){
         </button>
       ` : `
         <div style="font-family:'Orbitron';font-size:12px;letter-spacing:.1em;color:${gateHeaderColor(gate.color)};margin-bottom:10px">
-          ${gate.icon} GATE - ${esc(gate.name)} <span style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:2px;border:1px solid ${RANK_COLORS[rk.r]};color:${RANK_COLORS[rk.r]};background:rgba(${RANK_RGB[rk.r]},0.15);box-shadow:0 0 10px rgba(${RANK_RGB[rk.r]},0.6);font-size:11px;font-weight:900;vertical-align:middle;margin:0 2px">${rk.r}</span> <span style="color:var(--muted);font-size:10px">${(gateId==='pull'||gateId==='push') ? ((S.dumbbellsToday && gate.dumbbellSub) ? gate.dumbbellSub : gate.sub) : ((S.wandererMode && gate.wandererSub) ? gate.wandererSub : gate.sub)}</span>
+          ${esc(gate.icon||'')} GATE - ${esc(gate.name)} <span style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:2px;border:1px solid ${RANK_COLORS[rk.r]};color:${RANK_COLORS[rk.r]};background:rgba(${RANK_RGB[rk.r]},0.15);box-shadow:0 0 10px rgba(${RANK_RGB[rk.r]},0.6);font-size:11px;font-weight:900;vertical-align:middle;margin:0 2px">${rk.r}</span> <span style="color:var(--muted);font-size:10px">${(gateId==='pull'||gateId==='push') ? ((S.dumbbellsToday && gate.dumbbellSub) ? gate.dumbbellSub : gate.sub) : ((S.wandererMode && gate.wandererSub) ? gate.wandererSub : gate.sub)}</span>
         </div>
         ${(()=>{ const wu = ((gateId==='pull'||gateId==='push') && S.dumbbellsToday) ? WARMUPS[gateId+'Dumbbells'] : WARMUPS[gateId]; return wu ? `
         <details class="guide" style="margin-bottom:10px">
@@ -3866,7 +4035,7 @@ function render(){
         ${!gateExercisesDone
           ? `<div class="penalty">⚠ Gate not cleared - complete every set above</div>`
           : `<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ All sets completed</div>`}
-        ${(S.gateDoneToday && S.gateHalfToday) ? `<div style="font-size:12px;color:var(--gold);letter-spacing:.06em;margin-top:8px">◐ Half Gate cleared today (+${S.gateHalfXpGiven} XP) - finish the rest below for full credit</div>` : ''}
+        ${(S.gateDoneToday && S.gateHalfToday) ? `<div style="font-size:12px;color:var(--gold);letter-spacing:.06em;margin-top:8px">◐ Half Gate cleared today (+${Number(S.gateHalfXpGiven)||0} XP) - finish the rest below for full credit</div>` : ''}
         <button class="btn${(S.gateDoneToday && !S.gateHalfToday)?' ghost':''}" id="completeBtn" ${(S.gateDoneToday && !S.gateHalfToday)?'disabled':''} onclick="completeGate()">
           ${(S.gateDoneToday && !S.gateHalfToday) ? 'Gate cleared today ✓' : (S.gateHalfToday ? `Finish for full XP (+${Math.max(0,gateFullXpToday-(S.gateHalfXpGiven||0))} XP more)` : (S.penaltyToday?`Clear the Gate (+${gateFullXpToday} XP, weakened)`:`Clear the Gate (+${gateFullXpToday} XP)`))}
         </button>
@@ -3899,7 +4068,7 @@ function render(){
       ${!gripGateCleared
         ? `<div class="penalty">⚠ Not all grip exercises are complete yet.</div>`
         : `<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ All grip exercises completed</div>`}
-      ${S.gripHalfToday ? `<div style="font-size:12px;color:var(--gold);letter-spacing:.06em;margin-top:8px">◐ Half Grip Gate claimed today (+${S.gripHalfXpGiven||0} XP) - finish the rest below for full credit</div>` : ''}
+      ${S.gripHalfToday ? `<div style="font-size:12px;color:var(--gold);letter-spacing:.06em;margin-top:8px">◐ Half Grip Gate claimed today (+${Number(S.gripHalfXpGiven)||0} XP) - finish the rest below for full credit</div>` : ''}
       <button class="btn sm${S.gripClaimed?' ghost':''}" style="margin-top:10px;width:100%" onclick="claimDailyPart('grip')" ${S.gripClaimed?'disabled':''}>
         ${S.gripClaimed ? 'Reward claimed ✓' : (S.gripHalfToday ? 'Finish for full XP (+'+(S.gripHalfOwedXp||0)+' XP more)' : 'Claim +'+gripAmt+' XP'+(S.penaltyToday?' (weakened)':''))}
       </button>
@@ -3938,7 +4107,7 @@ function render(){
         : (!(S.dailyDone.grip&&S.dailyDone.mystery)
             ? `<div class="penalty">⚠ Penalty zone active - complete the daily quest</div>`
             : `<div style="font-size:12px;color:var(--green);letter-spacing:.08em;margin-top:10px;text-transform:uppercase">✓ Daily quest cleared</div>`)}
-      <div class="streak">🔥 Streak: ${S.streak} day${S.streak===1?'':'s'}</div>
+      <div class="streak">🔥 Streak: ${esc(S.streak)} day${S.streak===1?'':'s'}</div>
     </section>
 
     <section class="win" data-tour="flex">
@@ -3983,8 +4152,8 @@ function render(){
           <label for="editName">Hunter name</label>
           <input id="editName" value="${esc(S.name)}">
           <div style="display:flex;gap:10px">
-            <div style="flex:1"><label for="editStartW">Starting weight (kg)</label><input id="editStartW" type="number" inputmode="decimal" step="0.1" value="${S.startW}"></div>
-            <div style="flex:1"><label for="editGoalW">Goal weight (kg)</label><input id="editGoalW" type="number" inputmode="decimal" step="0.1" value="${S.goalW}"></div>
+            <div style="flex:1"><label for="editStartW">Starting weight (kg)</label><input id="editStartW" type="number" inputmode="decimal" step="0.1" value="${esc(S.startW)}"></div>
+            <div style="flex:1"><label for="editGoalW">Goal weight (kg)</label><input id="editGoalW" type="number" inputmode="decimal" step="0.1" value="${esc(S.goalW)}"></div>
           </div>
           <button class="btn ghost sm" style="margin-top:12px" onclick="saveProfileEdit()">Save changes</button>
         </div>
@@ -4027,7 +4196,7 @@ function render(){
       <div class="eyebrow">Ascension Log</div>
       <div class="stats">
         <div class="stat"><span class="k">Days Trained</span><span class="stat-val">${trainedDays}</span></div>
-        <div class="stat"><span class="k">Current Streak</span><span class="stat-val">${S.streak}</span></div>
+        <div class="stat"><span class="k">Current Streak</span><span class="stat-val">${esc(S.streak)}</span></div>
         <div class="stat"><span class="k">Best Streak</span><span class="stat-val">${Math.max(computeAllTimeBestStreak(), S.streak||0)}</span></div>
         <div class="stat"><span class="k">Other Sports</span><span class="stat-val">${sportCounts().sessions}</span></div>
       </div>
@@ -4323,7 +4492,7 @@ function statBox(label,val,key){
   const cls = up ? 'up' : (S.penaltyToday ? 'down' : '');
   const top = Math.max(1, S.stats.str||0, S.stats.vit||0, S.stats.end||0, S.stats.agi||0);
   const w = Math.max(4, Math.min(100, Math.round(displayVal/top*100)));
-  return `<div class="stat ${cls}"><span class="k">${label}</span><span class="stat-val">${displayVal}</span><i class="stat-bar" style="width:${w}%"></i></div>`;
+  return `<div class="stat ${cls}"><span class="k">${label}</span><span class="stat-val">${esc(displayVal)}</span><i class="stat-bar" style="width:${w}%"></i></div>`;
 }
 function gateBtn(id,activeId){
   const g=GATES[id];
@@ -4379,7 +4548,7 @@ function gateHeaderColor(color){ return GATE_HEADER_COLORS[color] || 'var(--cyan
 function customDayChip(d,isActive,idx){
   const c = DAY_COLORS[d.color] || DAY_COLORS.cyan;
   return `<div class="gate" onclick="switchCustomDay(${idx})" style="cursor:${S.gateDoneToday?'default':'pointer'};${isActive?`border-color:${c.hex};background:rgba(${c.rgb},0.12);box-shadow:0 0 16px rgba(${c.rgb},0.35)`:''}">
-    <div class="g-ic">${d.icon}</div><div class="g-nm" style="${isActive?`color:${c.hex}`:''}">${esc(d.name).toUpperCase()}</div><div class="g-sub">CUSTOM</div></div>`;
+    <div class="g-ic">${esc(d.icon||'')}</div><div class="g-nm" style="${isActive?`color:${c.hex}`:''}">${esc(String(d.name).toUpperCase())}</div><div class="g-sub">CUSTOM</div></div>`;
 }
 
 function toggleEx(i){
@@ -4511,7 +4680,7 @@ function renderRoutineList(){
       <div style="display:flex;align-items:center;gap:8px;padding:12px;border:1px solid ${active?'var(--cyan)':'rgba(255,255,255,.1)'};border-radius:8px;margin-top:10px;${active?'background:rgba(77,163,255,.08);box-shadow:0 0 14px rgba(77,163,255,.2)':''}">
         <div style="flex:1;min-width:0;cursor:pointer" onclick="openRoutineEditor(${jsq(r.id)})">
           <div style="font-weight:700;${active?'color:var(--cyan-soft)':''}">${esc(r.name)}${active?' <small style="color:var(--green)">● ACTIVE</small>':''}</div>
-          <div class="note" style="margin:2px 0 0">${(r.days||[]).length} day${(r.days||[]).length===1?'':'s'} · rest every ${r.restCycle||6}</div>
+          <div class="note" style="margin:2px 0 0">${(r.days||[]).length} day${(r.days||[]).length===1?'':'s'} · rest every ${esc(r.restCycle||6)}</div>
         </div>
         ${!active ? `<button class="btn ghost sm" style="flex:0 0 auto" onclick="activateRoutine(${jsq(r.id)})">Activate</button>` : ''}
         <button class="btn ghost sm" style="flex:0 0 auto" onclick="openRoutineEditor(${jsq(r.id)})">Edit</button>
@@ -4529,10 +4698,10 @@ function renderRoutineEditor(routineId){
     <section class="win">
       <button class="btn ghost sm" onclick="closeRoutineEditor()">&larr; All Routines</button>
       <div class="eyebrow" style="margin-top:14px">Routine Settings</div>
-      <label for="rtname_${r.id}">Routine name</label>
-      <input id="rtname_${r.id}" value="${esc(r.name)}" maxlength="30" ${viewOnly?'disabled':''}>
+      <label for="rtname_${esc(r.id)}">Routine name</label>
+      <input id="rtname_${esc(r.id)}" value="${esc(r.name)}" maxlength="30" ${viewOnly?'disabled':''}>
       <label>Rest cycle</label>
-      <select id="rtrest_${r.id}" ${viewOnly?'disabled':''}>
+      <select id="rtrest_${esc(r.id)}" ${viewOnly?'disabled':''}>
         ${[1,2,3,4,5,6].map(n=>`<option value="${n}" ${((r.restCycle||6)===n)?'selected':''}>Train ${n} day${n===1?'':'s'}, then 1 rest day</option>`).join('')}
       </select>
       <div style="display:flex;gap:8px;margin-top:12px">
@@ -4553,18 +4722,18 @@ function customDayEditorHtml(routineId,d,i,total){
   const c = DAY_COLORS[d.color] || DAY_COLORS.cyan;
   return `
     <details class="guide" style="margin-top:${i===0?'0':'10px'}" ${openCustomDayId===d.id?'open':''} ontoggle="onCustomDayToggle(${jsq(d.id)},this.open)">
-      <summary>${d.icon} ${esc(d.name)} <small style="color:${c.hex}">${statLabel(d.stat)}</small> - ${d.exercises.length} exercise${d.exercises.length===1?'':'s'}</summary>
+      <summary>${esc(d.icon||'')} ${esc(d.name)} <small style="color:${c.hex}">${esc(statLabel(d.stat))}</small> - ${d.exercises.length} exercise${d.exercises.length===1?'':'s'}</summary>
       <div class="guide-body">
-        <label for="cdname_${d.id}">Day name</label>
-        <input id="cdname_${d.id}" value="${esc(d.name)}" maxlength="30">
-        <label for="cdicon_${d.id}">Icon (single emoji)</label>
-        <input id="cdicon_${d.id}" value="${esc(d.icon)}" maxlength="4">
+        <label for="cdname_${esc(d.id)}">Day name</label>
+        <input id="cdname_${esc(d.id)}" value="${esc(d.name)}" maxlength="30">
+        <label for="cdicon_${esc(d.id)}">Icon (single emoji)</label>
+        <input id="cdicon_${esc(d.id)}" value="${esc(d.icon)}" maxlength="4">
         <label>Color</label>
-        <select id="cdcolor_${d.id}">
+        <select id="cdcolor_${esc(d.id)}">
           ${Object.keys(DAY_COLORS).map(k=>`<option value="${k}" ${d.color===k?'selected':''}>${k[0].toUpperCase()+k.slice(1)}</option>`).join('')}
         </select>
         <label>Stat gained on completion</label>
-        <select id="cdstat_${d.id}">
+        <select id="cdstat_${esc(d.id)}">
           <option value="str" ${d.stat==='str'?'selected':''}>Strength</option>
           <option value="vit" ${d.stat==='vit'?'selected':''}>Vitality</option>
           <option value="end" ${d.stat==='end'?'selected':''}>Endurance</option>
@@ -4573,8 +4742,8 @@ function customDayEditorHtml(routineId,d,i,total){
         <label style="margin-top:16px">Exercises</label>
         ${d.exercises.map((ex,ei)=>`
         <div class="inline-w" style="margin-bottom:8px">
-          <input id="cdexn_${d.id}_${ei}" placeholder="Exercise name" value="${esc(ex.n)}">
-          <input id="cdext_${d.id}_${ei}" placeholder="e.g. 4x8-12" value="${esc(ex.t)}" style="max-width:110px">
+          <input id="cdexn_${esc(d.id)}_${ei}" placeholder="Exercise name" value="${esc(ex.n)}">
+          <input id="cdext_${esc(d.id)}_${ei}" placeholder="e.g. 4x8-12" value="${esc(ex.t)}" style="max-width:110px">
           <button class="btn ghost sm" style="flex:0 0 auto;padding:6px 10px" onclick="removeCustomExercise(${jsq(routineId)},${jsq(d.id)},${ei})">✕</button>
         </div>`).join('')}
         <button class="btn ghost sm" onclick="addCustomExercise(${jsq(routineId)},${jsq(d.id)})">+ Add Exercise</button>
@@ -4933,7 +5102,7 @@ function buildHistory(){
     dates.forEach(d=>{ const y=d.slice(0,4); years[y]=(years[y]||0)+1; });
     return Object.keys(years).sort().reverse().map(y=>`
       <div class="hist-row" onclick="historyDrill('months',${jsq(y)})">
-        <span class="hr-n">${y}</span><span class="hr-c">${years[y]} day${years[y]===1?'':'s'} trained</span>
+        <span class="hr-n">${esc(y)}</span><span class="hr-c">${years[y]} day${years[y]===1?'':'s'} trained</span>
       </div>`).join('');
   }
 
@@ -4954,7 +5123,7 @@ function buildHistory(){
     const m=historyNav.month;
     const mi=parseInt(m.slice(5,7),10)-1;
     const dayList=dates.filter(d=>d.slice(0,7)===m);
-    return `<div class="hist-back" onclick="historyDrill('months',${jsq(historyNav.year)})">&larr; ${MONTH_NAMES[mi]} ${historyNav.year}</div>` +
+    return `<div class="hist-back" onclick="historyDrill('months',${jsq(historyNav.year)})">&larr; ${MONTH_NAMES[mi]} ${esc(historyNav.year)}</div>` +
       dayList.map(d=>{
         const h=S.history[d]||{partial:true};
         const w=S.weightLog?S.weightLog[d]:null;
@@ -4984,7 +5153,7 @@ function buildHistory(){
         if(w!=null) line+=` &middot; Weight ${fmt(w)} kg${(led && led.p) ? ' (+'+(weak?5:10)+' XP)' : ''}`;
         const edit = (!viewOnly && d < S.day) ? ` <button type="button" onclick="openDayEditor(${jsq(d)})" style="background:none;border:1px solid var(--line);color:var(--cyan-soft);font-size:11px;padding:1px 7px;border-radius:2px;cursor:pointer;margin-left:4px">Edit</button>` : '';
         const del = (!viewOnly && historyEntryDeletable(d)) ? ` <button type="button" onclick="deleteHistoryEntry(${jsq(d)})" style="background:none;border:1px solid rgba(255,107,107,.45);color:#ff8080;font-size:11px;padding:1px 7px;border-radius:2px;cursor:pointer;margin-left:4px">Delete</button>` : '';
-        return `<p style="margin:0 0 8px;font-size:13px"><b style="color:var(--cyan-soft)">${d}</b> - ${line}${edit}${del}</p>` + exerciseLogHtml(d);
+        return `<p style="margin:0 0 8px;font-size:13px"><b style="color:var(--cyan-soft)">${esc(d)}</b> - ${line}${edit}${del}</p>` + exerciseLogHtml(d);
       }).join('');
   }
 }
@@ -5406,7 +5575,7 @@ function edExListHtml(key, grp){
     return `<li class="${done?'done':''}" onclick="edTick(${jsq(grp)},${i})">
       <span class="chk">${done?'✓':(cnt>0?cnt:'')}</span>
       <span class="ex-nm">${esc(x.n)}${x.d?`<small>${esc(x.d)}</small>`:''}</span>
-      <span class="ex-tg"><b>${cnt}/${x.r}</b> sets<small>${esc(x.t)}</small></span>
+      <span class="ex-tg"><b>${esc(cnt)}/${esc(x.r)}</b> sets<small>${esc(x.t)}</small></span>
     </li>`;
   }).join('')}</ul>`;
 }
@@ -5868,7 +6037,7 @@ function buildWeightChart(){
   const x = i => padX + (n===1?0:(i/(n-1))*(W-2*padX));
   const y = w => padY + (1-(w-minW)/(maxW-minW))*(H-2*padY);
   const points = entries.map((e,i)=>`${x(i).toFixed(1)},${y(e[1]).toFixed(1)}`).join(' ');
-  const dots = entries.map((e,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(e[1]).toFixed(1)}" r="3" fill="#4da3ff" stroke="#05070f" stroke-width="1" style="cursor:pointer" onclick="toast(${jsq(e[0])},${jsq(fmt(e[1])+' kg')})"><title>${e[0]}: ${fmt(e[1])} kg</title></circle>`).join('');
+  const dots = entries.map((e,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(e[1]).toFixed(1)}" r="3" fill="#4da3ff" stroke="#05070f" stroke-width="1" style="cursor:pointer" onclick="toast(${jsq(e[0])},${jsq(fmt(e[1])+' kg')})"><title>${esc(e[0])}: ${fmt(e[1])} kg</title></circle>`).join('');
   const first=entries[0][1], last=entries[n-1][1], delta=last-first;
   const goingUp = S.goalW>=S.startW;
   const good = goingUp ? delta>=0 : delta<=0;
@@ -5879,9 +6048,9 @@ function buildWeightChart(){
       ${dots}
     </svg>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.06em">
-      <span>${entries[0][0]}</span><span>${entries[n-1][0]}</span>
+      <span>${esc(entries[0][0])}</span><span>${esc(entries[n-1][0])}</span>
     </div>
-    <div style="font-size:12px;color:${good?'var(--green)':'var(--red)'};margin-top:6px;text-align:center;letter-spacing:.04em">${deltaTxt}</div>
+    <div style="font-size:12px;color:${good?'var(--green)':'var(--red)'};margin-top:6px;text-align:center;letter-spacing:.04em">${esc(deltaTxt)}</div>
   `;
 }
 function saveProfileEdit(){
@@ -6078,21 +6247,28 @@ function inferShieldDays(T, hints){
     if(!unpaid(simulateTimeline(S.history, T, hints, days)).length){ S.shieldDays = days; return; }
   }
 }
+// Etena benetan zein egunetan ordaindu zen (S.breakLog): aplikazioa ireki zen lehen eguna, nahiz eta
+// egun horretan ezer egin ez. Hutsunearen hasiera aldatu bada, tarte horretan erregistratutako lehena,
+// eta hori ere ezean, aplikazioa irekita egon zen lehen eguna (S.led).
+function recordedWeakDay(hints, from, upTo){
+  if(!hints) return null;
+  const ok = w => w>from && w<=upTo;
+  return ok(hints[from]) ? hints[from] : (Object.values(hints).filter(ok).sort()[0]
+    || Object.keys((S && S.led)||{}).filter(w=>DAY_RE.test(w) && ok(w)).sort()[0] || null);
+}
 function simulateTimeline(hist, T, hints, shieldDays){
   const shielded = new Set(shieldDays||[]);
   const res = {streak:0, lastActive:null, qos:0, runs:[], weak:new Set(), breaks:[]};
   const keys = Object.keys(hist||{}).filter(k=>DAY_RE.test(k)).sort();
   if(!keys.length || keys[0]>T) return res;
-  let streak=0, qos=0, run=0, last=null, gap=null, pd=null;
+  let streak=0, qos=0, run=0, last=null, gap=null;
   for(let d=keys[0]; d<=T; d=nextDay(d)){
     const h = hist[d];
     const gateAct = !!(h && (h.gate || daySports(h).length));   // a sport counts like a Gate
     const questAct = !gateAct && !!(h && h.dailyDone);
     if(gateAct || questAct){
       if(gap){
-        let wd = d;
-        const hint = hints && hints[gap.gapFrom];
-        if(hint && hint>pd && hint<=d) wd = hint;
+        const wd = recordedWeakDay(hints, gap.gapFrom, d) || d;
         gap.gapTo = prevDayOf(wd); gap.weakDay = wd;
         res.weak.add(wd); res.breaks.push(gap); gap = null;
       }
@@ -6101,8 +6277,12 @@ function simulateTimeline(hist, T, hints, shieldDays){
       if(questAct && d<T){
         if(qos>=3 && shielded.has(d)) qos = 0;
         else if(qos>=3){
-          const wd = nextDay(d);
-          res.breaks.push({type:'quest', gapFrom:null, gapTo:null, weakDay:wd, streakBefore:streak});
+          const nd = nextDay(d), nh = hist[nd], hw = hints && hints[nd];
+          // Hurrengo eguna ere hutsik geratu bazen, hutsune gisa erregistratu zen, irekitako egunean ordainduta.
+          const asGap = hw>nd && hw<=T && !(nh && (nh.gate || nh.dailyDone || daySports(nh).length));
+          const wd = asGap ? hw : nd;
+          res.breaks.push(asGap ? {type:'gap', gapFrom:nd, gapTo:prevDayOf(wd), weakDay:wd, streakBefore:streak}
+            : {type:'quest', gapFrom:null, gapTo:null, weakDay:wd, streakBefore:streak});
           res.weak.add(wd); res.runs.push(run); run=0; streak=0; qos=0;
         } else qos++;
       }
@@ -6112,9 +6292,11 @@ function simulateTimeline(hist, T, hints, shieldDays){
       gap = {type:'gap', gapFrom:d, gapTo:null, weakDay:null, streakBefore:streak};
       res.runs.push(run); run=0; streak=0; qos=0;
     }
-    pd = d;
   }
-  if(gap){ gap.gapTo = prevDayOf(T); gap.weakDay = T; res.weak.add(T); res.breaks.push(gap); }
+  if(gap){
+    const wd = recordedWeakDay(hints, gap.gapFrom, T) || T;
+    gap.gapTo = prevDayOf(wd); gap.weakDay = wd; res.weak.add(wd); res.breaks.push(gap);
+  }
   res.runs.push(run);
   res.streak = streak; res.lastActive = last; res.qos = qos;
   return res;
