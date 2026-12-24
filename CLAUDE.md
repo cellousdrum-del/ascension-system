@@ -128,7 +128,7 @@ Admin is set by `isAdmin: true` on the user doc. Admins can ban users and dive i
 - **Exercise checkmarks are index-based** (`S.exSets[i]`). If an action changes today's exercise list (toggles, switching gates, editing a custom day), reset `S.exSets = {}`, or the checkmarks land on the wrong exercises. Adding or reordering exercises in a built-in tier shifts every later checkmark too, so bump a content version and shift today's `S.exSets` once (see `S.gateContentVer` in the migrations at the top of `render()`).
 - **Merge history, don't overwrite it.** Several actions on the same day write to `S.history[S.day]`, so always merge: `Object.assign({}, S.history[S.day], {...})`.
 - **Split rewards via the stored total.** Anything claimed in parts (half-gate, the two daily-quest halves) freezes the full amount on the first claim. The second claim pays the exact remainder, so rounding never gives 29 or 31.
-- **Streak checks must agree.** `bumpStreak()` (the live counter) and the rollover's "was the day active" check must use the same rule. If they disagree, the counter goes up today and the streak silently breaks tomorrow.
+- **Streak checks must agree.** `bumpStreak()` (the live counter) and the rollover's "was the day active" check must use the same rule. If they disagree, the counter goes up today and the streak silently breaks tomorrow. A used streak shield records its days in `S.shieldDays`, and `simulateTimeline()` does not break the streak on them.
 - **`users/{uid}` is public.** Never put private data (emails, notes) in `S`.
 
 ## 5. Checking and deploying changes

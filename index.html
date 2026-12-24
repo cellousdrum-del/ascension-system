@@ -3598,6 +3598,7 @@ function render(){
       S.questOnlyStreak = (S.questOnlyStreak||0) + 1;
     }
     if(brokeStreak && S.streakShield>0){
+      shieldDaysPush((gapBreak && dayActive && !(questOnly && S.questOnlyStreak>3)) ? nextDay(S.day) : S.day, yesterday());
       S.streakShield--; brokeStreak = false; S.lastActive = yesterday(); S.questOnlyStreak = 0;
       setTimeout(()=>toast('Shield used',"Olantzero's streak shield saved your streak."), 900);
     }
@@ -5945,6 +5946,7 @@ function bumpStreak(){
   const y=yesterday();
   let broke = S.lastActive!=null && S.lastActive!==y && S.streak>0;
   if(broke && S.streakShield>0){
+    shieldDaysPush(nextDay(S.lastActive), y);
     S.streakShield--; S.lastActive = y; broke = false;
     setTimeout(()=>toast('Shield used',"Olantzero's streak shield saved your streak."), 3500);
   }
@@ -6060,7 +6062,24 @@ function tryCancelStreakBreak(d){
    forward so the numbers stay exact; older days are inferred from the replay. */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 function prevDayOf(d){ return ymd(new Date(new Date(d+'T12:00:00Z').getTime()-864e5)); }
-function simulateTimeline(hist, T, hints){
+// Ezkutuak babestutako egunak (S.shieldDays): denbora-lerroak ez du hor bolada hausten.
+function shieldRange(from, to){ const a = []; for(let d=from; d<=to; d=nextDay(d)) a.push(d); return a; }
+function shieldDaysPush(from, to){ S.shieldDays = (S.shieldDays||[]).concat(shieldRange(from, to)); }
+// Egunak gordetzen hasi aurretik gastatutako ezkutua: desioaren ondoren penalizaziorik erregistratu
+// gabe geratu den etena da. Zalantzarik badago, ez da ezer ondorioztatzen.
+function inferShieldDays(T, hints){
+  if(S.shieldDays || S.streakShield!==0 || !(S.xmas && S.xmas.wish==='shield')) return;
+  const unpaid = sim => sim.breaks.filter(b=>b.weakDay>S.xmas.day && recordedLossOf(b)===null);
+  for(const b of unpaid(simulateTimeline(S.history, T, hints))){
+    const from = b.gapFrom || prevDayOf(b.weakDay);
+    const opened = Object.keys(S.led||{}).filter(d=>DAY_RE.test(d) && d>from && d<=b.weakDay).sort()[0] || b.weakDay;
+    if(S.led && S.led[opened] && S.led[opened].w) continue;
+    const days = shieldRange(from, prevDayOf(opened));
+    if(!unpaid(simulateTimeline(S.history, T, hints, days)).length){ S.shieldDays = days; return; }
+  }
+}
+function simulateTimeline(hist, T, hints, shieldDays){
+  const shielded = new Set(shieldDays||[]);
   const res = {streak:0, lastActive:null, qos:0, runs:[], weak:new Set(), breaks:[]};
   const keys = Object.keys(hist||{}).filter(k=>DAY_RE.test(k)).sort();
   if(!keys.length || keys[0]>T) return res;
@@ -6080,12 +6099,15 @@ function simulateTimeline(hist, T, hints){
       streak++; run++; last = d;
       if(gateAct) qos = 0;
       if(questAct && d<T){
-        if(qos>=3){
+        if(qos>=3 && shielded.has(d)) qos = 0;
+        else if(qos>=3){
           const wd = nextDay(d);
           res.breaks.push({type:'quest', gapFrom:null, gapTo:null, weakDay:wd, streakBefore:streak});
           res.weak.add(wd); res.runs.push(run); run=0; streak=0; qos=0;
         } else qos++;
       }
+    } else if(shielded.has(d) && !gap){
+      qos = 0;
     } else if(d<T && streak>0 && !gap){
       gap = {type:'gap', gapFrom:d, gapTo:null, weakDay:null, streakBefore:streak};
       res.runs.push(run); run=0; streak=0; qos=0;
@@ -6162,7 +6184,8 @@ function reflowTimeline(mutate){
   const xp0 = S.xp, streak0 = S.streak||0;
   const hints = {};
   (S.breakLog||[]).forEach(b=>{ if(b.type==='gap' && b.gapFrom && b.weakDay) hints[b.gapFrom] = b.weakDay; });
-  const oldSim = simulateTimeline(S.history, T, hints);
+  inferShieldDays(T, hints);
+  const oldSim = simulateTimeline(S.history, T, hints, S.shieldDays);
   const realFlags = {}, earnedBy = {};
   let real = 0;
   earningDays().forEach(d=>{
@@ -6210,7 +6233,7 @@ function reflowTimeline(mutate){
 
   mutate();
 
-  const newSim = simulateTimeline(S.history, T, hints);
+  const newSim = simulateTimeline(S.history, T, hints, S.shieldDays);
   const newKeys = earningDays();
   let nw = 0;
   const flips = [];
